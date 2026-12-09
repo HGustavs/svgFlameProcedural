@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Step 1 (Circle + Left-to-Right Sin Warp)</title>
+  <title>Procedural Flame Curves - Step 1 (fBm Lacunarity & Gain)</title>
   <style>
     :root {
       --bg: #111318;
@@ -49,7 +49,7 @@
 
     /* Controls Sidebar */
     .controls {
-      width: 340px;
+      width: 350px;
       background-color: var(--panel);
       border-left: 1px solid var(--border);
       padding: 20px;
@@ -165,25 +165,20 @@
   <div class="viewport">
     <svg id="flame-svg" viewBox="0 0 600 600">
       <defs>
-        <!-- Subtle grid pattern -->
         <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
           <path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
         </pattern>
       </defs>
       <rect width="600" height="600" fill="url(#grid)" />
 
-      <!-- Center reference axis -->
       <line x1="300" y1="50" x2="300" y2="550" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
 
-      <!-- Base teardrop envelopes (unwarped guides) -->
       <polyline id="base-left" fill="none" stroke="rgba(0, 210, 255, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
       <polyline id="base-right" fill="none" stroke="rgba(255, 85, 119, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
 
-      <!-- Left and Right Curve Polygons -->
       <polygon id="poly-left" fill="rgba(0, 210, 255, 0.22)" stroke="#00d2ff" stroke-width="2" stroke-linejoin="round" />
       <polygon id="poly-right" fill="rgba(255, 85, 119, 0.22)" stroke="#ff5577" stroke-width="2" stroke-linejoin="round" />
 
-      <!-- Control points visualization -->
       <g id="control-points"></g>
     </svg>
 
@@ -234,7 +229,7 @@
     </div>
 
     <div class="control-group">
-      <div class="section-title">Circle Warp (Harmonics)</div>
+      <div class="section-title">Circle Warp (fBm Harmonics)</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -250,6 +245,22 @@
           <span class="control-value" id="val-freq">2.5</span>
         </div>
         <input type="range" id="param-freq" min="0.5" max="8" step="0.1" value="2.5">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Lacunarity (Freq Growth)</span>
+          <span class="control-value" id="val-lacunarity">2.00</span>
+        </div>
+        <input type="range" id="param-lacunarity" min="1.0" max="4.0" step="0.05" value="2.0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Gain (Amp Decay/Growth)</span>
+          <span class="control-value" id="val-gain">0.50</span>
+        </div>
+        <input type="range" id="param-gain" min="0.05" max="1.25" step="0.05" value="0.5">
       </div>
 
       <div class="control-row">
@@ -270,7 +281,7 @@
     </div>
 
     <div class="control-group">
-      <div class="section-title">Left-to-Right Sin Warp</div>
+      <div class="section-title">Left-to-Right Sin Warp (fBm)</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -286,6 +297,22 @@
           <span class="control-value" id="val-lr-freq">2.0</span>
         </div>
         <input type="range" id="param-lr-freq" min="0.5" max="8" step="0.1" value="2.0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Lacunarity (Freq Growth)</span>
+          <span class="control-value" id="val-lr-lacunarity">2.00</span>
+        </div>
+        <input type="range" id="param-lr-lacunarity" min="1.0" max="4.0" step="0.05" value="2.0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Gain (Amp Decay/Growth)</span>
+          <span class="control-value" id="val-lr-gain">0.50</span>
+        </div>
+        <input type="range" id="param-lr-gain" min="0.05" max="1.25" step="0.05" value="0.5">
       </div>
 
       <div class="control-row">
@@ -344,14 +371,18 @@
       numPoints: 60,
       height: 340,
       width: 95,
-      // Circle warp parameters
+      // Circle warp fBm parameters
       numCurves: 4,
       baseFreq: 2.5,
+      lacunarity: 2.0,
+      gain: 0.5,
       ampMultiplier: 1.0,
       globalOffset: 0,
-      // Left-to-right sin warp parameters (uses shared bottomAmp/topAmp gradient)
+      // Left-to-right sin warp fBm parameters
       lrNumCurves: 3,
       lrBaseFreq: 2.0,
+      lrLacunarity: 2.0,
+      lrGain: 0.5,
       lrAmpMultiplier: 1.0,
       lrGlobalOffset: 0,
       // Shared top-to-bottom warp amplitude gradient
@@ -379,30 +410,27 @@
       rightLrHarmonics = [];
 
       for (let i = 0; i < 12; i++) {
-        const weight = 1 / Math.pow(i + 1, 0.75);
+        // Small random jitter around each octave so fBm lacunarity & gain stay predictable
+        const jitter = 1 + (Math.random() * 0.16 - 0.08);
 
         leftHarmonics.push({
-          freqScale: 1 + i * 0.65 + (Math.random() * 0.4 - 0.2),
-          offset: Math.random() * Math.PI * 2,
-          weight
+          freqJitter: jitter,
+          offset: Math.random() * Math.PI * 2
         });
 
         rightHarmonics.push({
-          freqScale: 1 + i * 0.65 + (Math.random() * 0.4 - 0.2),
-          offset: Math.random() * Math.PI * 2,
-          weight
+          freqJitter: 1 + (Math.random() * 0.16 - 0.08),
+          offset: Math.random() * Math.PI * 2
         });
 
         leftLrHarmonics.push({
-          freqScale: 1 + i * 0.55 + (Math.random() * 0.4 - 0.2),
-          offset: Math.random() * Math.PI * 2,
-          weight
+          freqJitter: 1 + (Math.random() * 0.16 - 0.08),
+          offset: Math.random() * Math.PI * 2
         });
 
         rightLrHarmonics.push({
-          freqScale: 1 + i * 0.55 + (Math.random() * 0.4 - 0.2),
-          offset: Math.random() * Math.PI * 2,
-          weight
+          freqJitter: 1 + (Math.random() * 0.16 - 0.08),
+          offset: Math.random() * Math.PI * 2
         });
       }
     }
@@ -460,50 +488,74 @@
     }
 
     /**
-     * Applies a circular wave warp (sum of sines displacing both X and Y in circular orbits)
-     * plus a horizontal left-to-right sine warp using the same top-to-bottom amplitude gradient.
+     * Evaluates an fBm harmonic series across `count` octaves:
+     * octave i uses frequency `baseFreq * lacunarity^i` and weight `gain^i`.
+     */
+    function evalFbmOctaves(harmonics, count, baseFreq, lacunarity, gain, t, time, globalOffset, timeScale = 1) {
+      let sumSin = 0;
+      let sumCos = 0;
+      let totalGain = 0;
+
+      let freq = baseFreq;
+      let amp = 1.0;
+
+      for (let c = 0; c < count; c++) {
+        const h = harmonics[c];
+        const octaveFreq = freq * h.freqJitter;
+        const phase = (t * octaveFreq * Math.PI * 2) - (time * timeScale) + h.offset + globalOffset;
+
+        sumSin += Math.sin(phase) * amp;
+        sumCos += Math.cos(phase) * amp;
+        totalGain += amp;
+
+        freq *= lacunarity;
+        amp *= gain;
+      }
+
+      const norm = totalGain > 0 ? 1 / totalGain : 1;
+      return {
+        sin: sumSin * norm,
+        cos: sumCos * norm
+      };
+    }
+
+    /**
+     * Applies circle warp and left-to-right sine warp using fBm octaves
+     * and the shared top-to-bottom amplitude gradient.
      */
     function applyWarps(points, circleHarmonics, lrHarmonics, time) {
-      let totalCircleWeight = 0;
-      for (let c = 0; c < params.numCurves; c++) {
-        totalCircleWeight += circleHarmonics[c].weight;
-      }
-
-      let totalLrWeight = 0;
-      for (let c = 0; c < params.lrNumCurves; c++) {
-        totalLrWeight += lrHarmonics[c].weight;
-      }
-
       return points.map((pt) => {
-        // Shared vertical strength gradient: bottomAmp at t = 0 -> topAmp at t = 1
         const gradAmp = params.bottomAmp + (params.topAmp - params.bottomAmp) * pt.t;
         const localCircleAmp = gradAmp * params.ampMultiplier;
         const localLrAmp = gradAmp * params.lrAmpMultiplier;
 
-        let circleDispX = 0;
-        let circleDispY = 0;
+        const circleFbm = evalFbmOctaves(
+          circleHarmonics,
+          params.numCurves,
+          params.baseFreq,
+          params.lacunarity,
+          params.gain,
+          pt.t,
+          time,
+          params.globalOffset,
+          1.0
+        );
 
-        for (let c = 0; c < params.numCurves; c++) {
-          const h = circleHarmonics[c];
-          const w = h.weight / totalCircleWeight;
-          const phase = (pt.t * params.baseFreq * h.freqScale * Math.PI * 2) - time + h.offset + params.globalOffset;
-
-          circleDispX += Math.sin(phase) * w;
-          circleDispY += Math.cos(phase) * w;
-        }
-
-        // Left-to-right sine sum displacing X horizontally across the flame axis
-        let lrDispX = 0;
-        for (let c = 0; c < params.lrNumCurves; c++) {
-          const h = lrHarmonics[c];
-          const w = h.weight / totalLrWeight;
-          const phase = (pt.t * params.lrBaseFreq * h.freqScale * Math.PI * 2) - time * 1.15 + h.offset + params.lrGlobalOffset;
-          lrDispX += Math.sin(phase) * w;
-        }
+        const lrFbm = evalFbmOctaves(
+          lrHarmonics,
+          params.lrNumCurves,
+          params.lrBaseFreq,
+          params.lrLacunarity,
+          params.lrGain,
+          pt.t,
+          time,
+          params.lrGlobalOffset,
+          1.15
+        );
 
         return {
-          x: pt.x + circleDispX * localCircleAmp + lrDispX * localLrAmp,
-          y: pt.y + circleDispY * localCircleAmp * 0.75
+          x: pt.x + circleFbm.sin * localCircleAmp + lrFbm.sin * localLrAmp,
+          y: pt.y + circleFbm.cos * localCircleAmp * 0.75
         };
       });
     }
@@ -583,11 +635,15 @@
 
     bindSlider('param-curves', 'val-curves', 'numCurves', parseInt);
     bindSlider('param-freq', 'val-freq', 'baseFreq', parseFloat);
+    bindSlider('param-lacunarity', 'val-lacunarity', 'lacunarity', parseFloat);
+    bindSlider('param-gain', 'val-gain', 'gain', parseFloat);
     bindSlider('param-amp', 'val-amp', 'ampMultiplier', parseFloat);
     bindSlider('param-offset', 'val-offset', 'globalOffset', parseFloat);
 
     bindSlider('param-lr-curves', 'val-lr-curves', 'lrNumCurves', parseInt);
     bindSlider('param-lr-freq', 'val-lr-freq', 'lrBaseFreq', parseFloat);
+    bindSlider('param-lr-lacunarity', 'val-lr-lacunarity', 'lrLacunarity', parseFloat);
+    bindSlider('param-lr-gain', 'val-lr-gain', 'lrGain', parseFloat);
     bindSlider('param-lr-amp', 'val-lr-amp', 'lrAmpMultiplier', parseFloat);
     bindSlider('param-lr-offset', 'val-lr-offset', 'lrGlobalOffset', parseFloat);
 
