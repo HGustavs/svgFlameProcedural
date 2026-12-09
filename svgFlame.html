@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Step 1</title>
+  <title>Procedural Flame Curves - Step 1 (Circle + Left-to-Right Sin Warp)</title>
   <style>
     :root {
       --bg: #111318;
@@ -36,7 +36,7 @@
       align-items: center;
       justify-content: center;
       position: relative;
-      background-image: 
+      background-image:
         radial-gradient(circle at 50% 60%, #1c2029 0%, #111318 70%);
     }
 
@@ -180,7 +180,6 @@
       <polyline id="base-right" fill="none" stroke="rgba(255, 85, 119, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
 
       <!-- Left and Right Curve Polygons -->
-      <!-- Blending them or layering them with semi-transparency shows their overlapping flame area -->
       <polygon id="poly-left" fill="rgba(0, 210, 255, 0.22)" stroke="#00d2ff" stroke-width="2" stroke-linejoin="round" />
       <polygon id="poly-right" fill="rgba(255, 85, 119, 0.22)" stroke="#ff5577" stroke-width="2" stroke-linejoin="round" />
 
@@ -200,7 +199,15 @@
 
     <div class="control-group">
       <div class="section-title">Envelope Geometry</div>
-      
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Curve Horizontal Shift</span>
+          <span class="control-value" id="val-shift">0</span>
+        </div>
+        <input type="range" id="param-shift" min="-140" max="140" step="2" value="0">
+      </div>
+
       <div class="control-row">
         <div class="control-header">
           <span>Control Points</span>
@@ -263,6 +270,42 @@
     </div>
 
     <div class="control-group">
+      <div class="section-title">Left-to-Right Sin Warp</div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Sin Curves</span>
+          <span class="control-value" id="val-lr-curves">3</span>
+        </div>
+        <input type="range" id="param-lr-curves" min="1" max="10" step="1" value="3">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Base Frequency</span>
+          <span class="control-value" id="val-lr-freq">2.0</span>
+        </div>
+        <input type="range" id="param-lr-freq" min="0.5" max="8" step="0.1" value="2.0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Amplitude Multiplier</span>
+          <span class="control-value" id="val-lr-amp">1.0</span>
+        </div>
+        <input type="range" id="param-lr-amp" min="0" max="2.5" step="0.05" value="1.0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>LR Phase Offset</span>
+          <span class="control-value" id="val-lr-offset">0.00</span>
+        </div>
+        <input type="range" id="param-lr-offset" min="0" max="6.28" step="0.05" value="0">
+      </div>
+    </div>
+
+    <div class="control-group">
       <div class="section-title">Vertical Amplitude Gradient</div>
 
       <div class="control-row">
@@ -297,39 +340,49 @@
   <script>
     // Configuration & Parameters
     const params = {
+      curveShift: 0,
       numPoints: 60,
       height: 340,
       width: 95,
+      // Circle warp parameters
       numCurves: 4,
       baseFreq: 2.5,
       ampMultiplier: 1.0,
       globalOffset: 0,
+      // Left-to-right sin warp parameters (uses shared bottomAmp/topAmp gradient)
+      lrNumCurves: 3,
+      lrBaseFreq: 2.0,
+      lrAmpMultiplier: 1.0,
+      lrGlobalOffset: 0,
+      // Shared top-to-bottom warp amplitude gradient
       bottomAmp: 4,
       topAmp: 48,
       speedLeft: 2.2,
-      speedRight: 2.6, // Slightly different speed as described in the tutorial
+      speedRight: 2.6,
       animate: true,
       showPoints: true
     };
 
     const centerX = 300;
     const baseY = 500;
-    const outerBoundOffset = 230; // Outer bounding wall so polygons enclose the left/right regions
+    const outerBoundOffset = 260;
 
-    // Harmonic wave definitions (random frequencies & phase offsets per curve)
     let leftHarmonics = [];
     let rightHarmonics = [];
+    let leftLrHarmonics = [];
+    let rightLrHarmonics = [];
 
     function generateHarmonics() {
       leftHarmonics = [];
       rightHarmonics = [];
+      leftLrHarmonics = [];
+      rightLrHarmonics = [];
+
       for (let i = 0; i < 12; i++) {
-        // Each harmonic increases in frequency and decreases in weight
-        const freqScale = 1 + i * 0.65 + (Math.random() * 0.4 - 0.2);
         const weight = 1 / Math.pow(i + 1, 0.75);
 
         leftHarmonics.push({
-          freqScale,
+          freqScale: 1 + i * 0.65 + (Math.random() * 0.4 - 0.2),
           offset: Math.random() * Math.PI * 2,
           weight
         });
@@ -339,28 +392,41 @@
           offset: Math.random() * Math.PI * 2,
           weight
         });
+
+        leftLrHarmonics.push({
+          freqScale: 1 + i * 0.55 + (Math.random() * 0.4 - 0.2),
+          offset: Math.random() * Math.PI * 2,
+          weight
+        });
+
+        rightLrHarmonics.push({
+          freqScale: 1 + i * 0.55 + (Math.random() * 0.4 - 0.2),
+          offset: Math.random() * Math.PI * 2,
+          weight
+        });
       }
     }
 
     /**
-     * Generates evenly spaced control points along a teardrop profile
-     * t = 0 is bottom (rounded), t = 1 is top (narrow/pointed)
+     * Generates evenly spaced control points along a teardrop profile,
+     * applying `horizontalShift` so positive values push the two curves
+     * inward toward each other (increasing overlap) and negative values
+     * pull them outward (decreasing overlap).
      */
-    function getTeardropEnvelope(numPoints, height, maxWidth, side) {
-      // First sample densely so we can resample at evenly spaced arc-length intervals
+    function getTeardropEnvelope(numPoints, height, maxWidth, side, horizontalShift) {
       const denseSamples = 400;
       const rawPoints = [];
+      const inwardShift = side === 'left' ? horizontalShift : -horizontalShift;
 
       for (let i = 0; i <= denseSamples; i++) {
-        const u = i / denseSamples; // Parameter from 0 (bottom) to 1 (top)
-        // Teardrop profile: rounded bottom via sin(pi*u)^0.55, tapering smoothly to top via (1 - u)^1.2
+        const u = i / denseSamples;
         const halfWidth = maxWidth * Math.sin(Math.PI * Math.pow(u, 0.72)) * Math.pow(1 - u * 0.85, 0.65);
-        const x = centerX + (side === 'left' ? -halfWidth : halfWidth);
+        const baseSideX = centerX + (side === 'left' ? -halfWidth : halfWidth);
+        const x = baseSideX + inwardShift;
         const y = baseY - u * height;
         rawPoints.push({ x, y, u });
       }
 
-      // Compute cumulative arc length
       const arcLengths = [0];
       let totalLength = 0;
       for (let i = 1; i < rawPoints.length; i++) {
@@ -370,11 +436,9 @@
         arcLengths.push(totalLength);
       }
 
-      // Resample at evenly spaced arc-length distances
       const evenPoints = [];
       for (let i = 0; i < numPoints; i++) {
         const targetLen = (i / (numPoints - 1)) * totalLength;
-        // Find segment containing targetLen
         let idx = 1;
         while (idx < arcLengths.length - 1 && arcLengths[idx] < targetLen) {
           idx++;
@@ -388,7 +452,7 @@
         evenPoints.push({
           x: p0.x + (p1.x - p0.x) * alpha,
           y: p0.y + (p1.y - p0.y) * alpha,
-          t: i / (numPoints - 1) // Normalized progression 0 (bottom) -> 1 (top)
+          t: i / (numPoints - 1)
         });
       }
 
@@ -397,42 +461,53 @@
 
     /**
      * Applies a circular wave warp (sum of sines displacing both X and Y in circular orbits)
-     * resembling After Effects Wave Warp set to "Circle" with bottom-edge pinning.
+     * plus a horizontal left-to-right sine warp using the same top-to-bottom amplitude gradient.
      */
-    function applyCircleWarp(points, harmonics, time, side) {
-      // Normalize weights for active curve count
-      let totalWeight = 0;
+    function applyWarps(points, circleHarmonics, lrHarmonics, time) {
+      let totalCircleWeight = 0;
       for (let c = 0; c < params.numCurves; c++) {
-        totalWeight += harmonics[c].weight;
+        totalCircleWeight += circleHarmonics[c].weight;
       }
 
-      return points.map((pt, idx) => {
-        // Linear interpolation of warp amplitude from bottomAmp (t=0) to topAmp (t=1)
-        const localAmp = (params.bottomAmp + (params.topAmp - params.bottomAmp) * pt.t) * params.ampMultiplier;
+      let totalLrWeight = 0;
+      for (let c = 0; c < params.lrNumCurves; c++) {
+        totalLrWeight += lrHarmonics[c].weight;
+      }
 
-        let dispX = 0;
-        let dispY = 0;
+      return points.map((pt) => {
+        // Shared vertical strength gradient: bottomAmp at t = 0 -> topAmp at t = 1
+        const gradAmp = params.bottomAmp + (params.topAmp - params.bottomAmp) * pt.t;
+        const localCircleAmp = gradAmp * params.ampMultiplier;
+        const localLrAmp = gradAmp * params.lrAmpMultiplier;
+
+        let circleDispX = 0;
+        let circleDispY = 0;
 
         for (let c = 0; c < params.numCurves; c++) {
-          const h = harmonics[c];
-          const w = h.weight / totalWeight;
-          // Phase travels upward (subtracting time moves waves up along pt.t)
+          const h = circleHarmonics[c];
+          const w = h.weight / totalCircleWeight;
           const phase = (pt.t * params.baseFreq * h.freqScale * Math.PI * 2) - time + h.offset + params.globalOffset;
 
-          // Circle warp: 90-degree phase shift between X (sin) and Y (cos) creates circular motion
-          // Inverted Y direction mimics cool air dragging the flame edge downward on outward swells
-          dispX += Math.sin(phase) * w;
-          dispY += Math.cos(phase) * w;
+          circleDispX += Math.sin(phase) * w;
+          circleDispY += Math.cos(phase) * w;
+        }
+
+        // Left-to-right sine sum displacing X horizontally across the flame axis
+        let lrDispX = 0;
+        for (let c = 0; c < params.lrNumCurves; c++) {
+          const h = lrHarmonics[c];
+          const w = h.weight / totalLrWeight;
+          const phase = (pt.t * params.lrBaseFreq * h.freqScale * Math.PI * 2) - time * 1.15 + h.offset + params.lrGlobalOffset;
+          lrDispX += Math.sin(phase) * w;
         }
 
         return {
-          x: pt.x + dispX * localAmp,
-          y: pt.y + dispY * localAmp * 0.75
+          x: pt.x + circleDispX * localCircleAmp + lrDispX * localLrAmp,
+          y: pt.y + circleDispY * localCircleAmp * 0.75
         };
       });
     }
 
-    // DOM References
     const polyLeft = document.getElementById('poly-left');
     const polyRight = document.getElementById('poly-right');
     const baseLeft = document.getElementById('base-left');
@@ -451,21 +526,15 @@
         animTime += dt;
       }
 
-      // 1. Generate evenly spaced control points on left and right teardrop envelopes
-      const leftEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'left');
-      const rightEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'right');
+      const leftEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'left', params.curveShift);
+      const rightEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'right', params.curveShift);
 
-      // Render unwarped guide envelopes
       baseLeft.setAttribute('points', leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       baseRight.setAttribute('points', rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
 
-      // 2. Apply circular sum-of-sines warp to each side independently
-      const warpedLeft = applyCircleWarp(leftEnv, leftHarmonics, animTime * params.speedLeft, 'left');
-      const warpedRight = applyCircleWarp(rightEnv, rightHarmonics, animTime * params.speedRight, 'right');
+      const warpedLeft = applyWarps(leftEnv, leftHarmonics, leftLrHarmonics, animTime * params.speedLeft);
+      const warpedRight = applyWarps(rightEnv, rightHarmonics, rightLrHarmonics, animTime * params.speedRight);
 
-      // 3. Build closed SVG polygons so the overlapping center region forms the flame
-      // Left polygon encloses the region from the left curve outward to the right-side boundary
-      // (Following the tutorial's matte technique where left curve shapes the left edge and right curve shapes the right edge)
       const topY = baseY - params.height - 60;
       const botY = baseY + 30;
 
@@ -484,7 +553,6 @@
       polyLeft.setAttribute('points', leftPolyPoints.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       polyRight.setAttribute('points', rightPolyPoints.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
 
-      // 4. Optional control point dots
       if (params.showPoints) {
         let circlesHTML = '';
         for (let i = 0; i < warpedLeft.length; i++) {
@@ -499,7 +567,6 @@
       requestAnimationFrame(render);
     }
 
-    // Bind UI controls
     function bindSlider(id, valId, paramKey, parser = parseFloat) {
       const slider = document.getElementById(id);
       const display = document.getElementById(valId);
@@ -509,13 +576,21 @@
       });
     }
 
+    bindSlider('param-shift', 'val-shift', 'curveShift', parseFloat);
     bindSlider('param-points', 'val-points', 'numPoints', parseInt);
     bindSlider('param-height', 'val-height', 'height', parseFloat);
     bindSlider('param-width', 'val-width', 'width', parseFloat);
+
     bindSlider('param-curves', 'val-curves', 'numCurves', parseInt);
     bindSlider('param-freq', 'val-freq', 'baseFreq', parseFloat);
     bindSlider('param-amp', 'val-amp', 'ampMultiplier', parseFloat);
     bindSlider('param-offset', 'val-offset', 'globalOffset', parseFloat);
+
+    bindSlider('param-lr-curves', 'val-lr-curves', 'lrNumCurves', parseInt);
+    bindSlider('param-lr-freq', 'val-lr-freq', 'lrBaseFreq', parseFloat);
+    bindSlider('param-lr-amp', 'val-lr-amp', 'lrAmpMultiplier', parseFloat);
+    bindSlider('param-lr-offset', 'val-lr-offset', 'lrGlobalOffset', parseFloat);
+
     bindSlider('param-amp-bottom', 'val-amp-bottom', 'bottomAmp', parseFloat);
     bindSlider('param-amp-top', 'val-amp-top', 'topAmp', parseFloat);
 
@@ -532,7 +607,6 @@
       params.showPoints = !params.showPoints;
     });
 
-    // Initialize and start loop
     generateHarmonics();
     requestAnimationFrame(render);
   </script>
