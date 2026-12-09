@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Layer Y Shift</title>
+  <title>Procedural Flame Curves - Batch SVG Export</title>
   <style>
     :root {
       --bg: #111318;
@@ -172,11 +172,34 @@
       border-radius: 6px;
       font-size: 0.8rem;
       cursor: pointer;
-      transition: background 0.15s;
+      transition: background 0.15s, opacity 0.15s;
     }
 
-    button:hover {
+    button:hover:not(:disabled) {
       background: #323846;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #111318;
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #ff7c4d;
+    }
+
+    .export-status {
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-family: monospace;
+      min-height: 1.1em;
     }
 
     .legend {
@@ -215,7 +238,7 @@
 <body>
 
   <div class="viewport">
-    <svg id="flame-svg" viewBox="0 0 600 600">
+    <svg id="flame-svg" viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
           <path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
@@ -262,6 +285,31 @@
 
   <aside class="controls">
     <h1>Flame Curve Generator</h1>
+
+    <div class="control-group">
+      <div class="section-title">SVG Export Sequence</div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Frame Skip (Every N Frames)</span>
+          <span class="control-value" id="val-frame-skip">5</span>
+        </div>
+        <input type="range" id="param-frame-skip" min="1" max="30" step="1" value="5">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Frame Count (Saved SVGs)</span>
+          <span class="control-value" id="val-frame-count">10</span>
+        </div>
+        <input type="range" id="param-frame-count" min="1" max="100" step="1" value="10">
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-save-svg" class="primary">Save SVGs</button>
+      </div>
+      <div class="export-status" id="export-status">Ready</div>
+    </div>
 
     <div class="control-group">
       <div class="section-title">Display Options</div>
@@ -639,6 +687,9 @@
       speedLeft: 2.2,
       speedRight: 2.6,
       animate: true,
+      // SVG batch export parameters
+      frameSkip: 5,
+      frameCount: 10,
       // Display toggles
       showPolygons: true,
       showTip: true,
@@ -654,6 +705,16 @@
     let rightHarmonics = [];
     let leftLrHarmonics = [];
     let rightLrHarmonics = [];
+
+    // SVG export batch state
+    const exportState = {
+      active: false,
+      savedSoFar: 0,
+      targetCount: 0,
+      skipInterval: 1,
+      framesSinceLastSave: 0,
+      downloadCounter: 0
+    };
 
     function generateHarmonics() {
       leftHarmonics = [];
@@ -1045,6 +1106,7 @@
     }
 
     // DOM References
+    const flameSvg = document.getElementById('flame-svg');
     const curveLeft = document.getElementById('curve-left');
     const curveRight = document.getElementById('curve-right');
     const baseLeftOuter = document.getElementById('base-left-outer');
@@ -1071,27 +1133,72 @@
     const swatchMiddle = document.getElementById('legend-swatch-middle');
     const swatchCore = document.getElementById('legend-swatch-core');
 
+    const btnSaveSvg = document.getElementById('btn-save-svg');
+    const exportStatus = document.getElementById('export-status');
+
+    function serializeCurrentSvg() {
+      const clone = flameSvg.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('width', '600');
+      clone.setAttribute('height', '600');
+
+      const serializer = new XMLSerializer();
+      const source = serializer.serializeToString(clone);
+      return source.startsWith('<?xml')
+        ? source
+        : '<?xml version="1.0" encoding="UTF-8"?>\n' + source;
+    }
+
+    function triggerSvgDownload(svgContent, fileIndex) {
+      const paddedIndex = String(fileIndex).padStart(3, '0');
+      const filename = `flame-${paddedIndex}.svg`;
+      const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function startSvgBatchExport() {
+      if (exportState.active) return;
+
+      exportState.active = true;
+      exportState.savedSoFar = 0;
+      exportState.targetCount = Math.max(1, Math.floor(params.frameCount));
+      exportState.skipInterval = Math.max(1, Math.floor(params.frameSkip));
+      // Trigger immediately on the frame when Save is pressed, then every `skipInterval` frames thereafter
+      exportState.framesSinceLastSave = exportState.skipInterval;
+
+      btnSaveSvg.disabled = true;
+      exportStatus.textContent = `Saving 0/${exportState.targetCount} (skip ${exportState.skipInterval})...`;
+    }
+
+    function finishSvgBatchExport() {
+      exportState.active = false;
+      btnSaveSvg.disabled = false;
+      exportStatus.textContent = `Saved ${exportState.savedSoFar} SVG file(s).`;
+    }
+
     let animTime = 0;
     let lastTimestamp = 0;
-
-    function renderPolygonsToGroup(groupEl, polygons, color) {
-      let html = '';
-      for (let i = 0; i < polygons.length; i++) {
-        const ptsStr = polygons[i]
-          .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-          .join(' ');
-        html += `<polygon points="${ptsStr}" fill="${color}" fill-opacity="0.92" stroke="${color}" stroke-width="0.75" stroke-linejoin="round" />`;
-      }
-      groupEl.innerHTML = html;
-    }
+    const fixedStepDt = 1 / 60;
 
     function render(timestamp) {
       if (!lastTimestamp) lastTimestamp = timestamp;
-      const dt = (timestamp - lastTimestamp) / 1000;
+      const elapsedDt = Math.min(0.1, Math.max(0, (timestamp - lastTimestamp) / 1000));
       lastTimestamp = timestamp;
 
+      // Advance time smoothly; if batch exporting with animation paused, step deterministically
       if (params.animate) {
-        animTime += dt;
+        animTime += elapsedDt;
+      } else if (exportState.active) {
+        animTime += fixedStepDt;
       }
 
       // 1. Compute the single shared left & right flame curves
@@ -1161,6 +1268,17 @@
       layerMiddleGroup.style.display = (showPolys && params.layers.middle.enabled) ? '' : 'none';
       layerCoreGroup.style.display = (showPolys && params.layers.core.enabled) ? '' : 'none';
 
+      function renderPolygonsToGroup(groupEl, polygons, color) {
+        let html = '';
+        for (let i = 0; i < polygons.length; i++) {
+          const ptsStr = polygons[i]
+            .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+            .join(' ');
+          html += `<polygon points="${ptsStr}" fill="${color}" fill-opacity="0.92" stroke="${color}" stroke-width="0.75" stroke-linejoin="round" />`;
+        }
+        groupEl.innerHTML = html;
+      }
+
       if (showPolys) {
         if (params.layers.outer.enabled) {
           renderPolygonsToGroup(layerOuterGroup, outerData.polygons, params.layers.outer.color);
@@ -1190,6 +1308,25 @@
         pointsGroup.innerHTML = circlesHTML;
       } else {
         pointsGroup.innerHTML = '';
+      }
+
+      // 3. Handle active SVG export sequence after the current frame is rendered
+      if (exportState.active) {
+        exportState.framesSinceLastSave++;
+        if (exportState.framesSinceLastSave >= exportState.skipInterval) {
+          exportState.framesSinceLastSave = 0;
+          exportState.savedSoFar++;
+          exportState.downloadCounter++;
+
+          const svgString = serializeCurrentSvg();
+          triggerSvgDownload(svgString, exportState.downloadCounter);
+
+          exportStatus.textContent = `Saving ${exportState.savedSoFar}/${exportState.targetCount} (skip ${exportState.skipInterval})...`;
+
+          if (exportState.savedSoFar >= exportState.targetCount) {
+            finishSvgBatchExport();
+          }
+        }
       }
 
       requestAnimationFrame(render);
@@ -1225,6 +1362,11 @@
         params.layers[layerKey].color = picker.value;
       });
     }
+
+    // SVG export controls
+    bindSlider('param-frame-skip', 'val-frame-skip', v => { params.frameSkip = v; }, parseInt);
+    bindSlider('param-frame-count', 'val-frame-count', v => { params.frameCount = v; }, parseInt);
+    btnSaveSvg.addEventListener('click', startSvgBatchExport);
 
     bindCheckbox('opt-show-polygons', 'showPolygons');
     bindCheckbox('opt-show-tip', 'showTip');
