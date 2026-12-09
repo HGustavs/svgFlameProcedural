@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Step 1 (fBm Lacunarity & Gain)</title>
+  <title>Procedural Flame Curves - Overlapping Polygons</title>
   <style>
     :root {
       --bg: #111318;
@@ -111,6 +111,22 @@
       cursor: pointer;
     }
 
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
     .btn-row {
       display: flex;
       gap: 8px;
@@ -158,6 +174,12 @@
       height: 12px;
       border-radius: 3px;
     }
+
+    .line-swatch {
+      width: 14px;
+      height: 3px;
+      border-radius: 2px;
+    }
   </style>
 </head>
 <body>
@@ -168,29 +190,69 @@
         <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
           <path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
         </pattern>
+        <linearGradient id="flame-grad" x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#ff3b1f" />
+          <stop offset="55%" stop-color="#ff7b29" />
+          <stop offset="100%" stop-color="#ffd15c" />
+        </linearGradient>
       </defs>
       <rect width="600" height="600" fill="url(#grid)" />
 
+      <!-- Center reference axis -->
       <line x1="300" y1="50" x2="300" y2="550" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
 
-      <polyline id="base-left" fill="none" stroke="rgba(0, 210, 255, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
-      <polyline id="base-right" fill="none" stroke="rgba(255, 85, 119, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
+      <!-- Base teardrop envelopes (unwarped guides) -->
+      <g id="envelope-guides">
+        <polyline id="base-left" fill="none" stroke="rgba(0, 210, 255, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
+        <polyline id="base-right" fill="none" stroke="rgba(255, 85, 119, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
+      </g>
 
-      <polygon id="poly-left" fill="rgba(0, 210, 255, 0.22)" stroke="#00d2ff" stroke-width="2" stroke-linejoin="round" />
-      <polygon id="poly-right" fill="rgba(255, 85, 119, 0.22)" stroke="#ff5577" stroke-width="2" stroke-linejoin="round" />
+      <!-- Resulting Overlapping Flame Polygons (split at each crossover) -->
+      <g id="overlap-polygons"></g>
 
+      <!-- Warped Left and Right Curves (shown as displaced lines only, no fill) -->
+      <g id="warped-curves">
+        <polyline id="curve-left" fill="none" stroke="#00d2ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        <polyline id="curve-right" fill="none" stroke="#ff5577" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      </g>
+
+      <!-- Control points visualization -->
       <g id="control-points"></g>
     </svg>
 
     <div class="legend">
-      <div class="legend-item"><span class="swatch" style="background:#00d2ff"></span> Left Curve Polygon</div>
-      <div class="legend-item"><span class="swatch" style="background:#ff5577"></span> Right Curve Polygon</div>
-      <div class="legend-item"><span class="swatch" style="background:#9a77a8"></span> Overlapping Flame Area</div>
+      <div class="legend-item"><span class="swatch" style="background:linear-gradient(to top, #ff3b1f, #ffd15c)"></span> Overlapping Flame Polygons (<span id="poly-count">1</span>)</div>
+      <div class="legend-item"><span class="line-swatch" style="background:#00d2ff"></span> Left Displaced Curve</div>
+      <div class="legend-item"><span class="line-swatch" style="background:#ff5577"></span> Right Displaced Curve</div>
     </div>
   </div>
 
   <aside class="controls">
     <h1>Flame Curve Generator</h1>
+
+    <div class="control-group">
+      <div class="section-title">Display Options</div>
+
+      <label class="checkbox-row">
+        <span>Show Resulting Overlap Polygons</span>
+        <input type="checkbox" id="opt-show-polygons" checked>
+      </label>
+
+      <label class="checkbox-row">
+        <span>Show Displaced Base Curves</span>
+        <input type="checkbox" id="opt-show-curves" checked>
+      </label>
+
+      <label class="checkbox-row">
+        <span>Show Unwarped Envelope Guides</span>
+        <input type="checkbox" id="opt-show-guides" checked>
+      </label>
+
+      <label class="checkbox-row">
+        <span>Show Control Points</span>
+        <input type="checkbox" id="opt-show-points">
+      </label>
+    </div>
 
     <div class="control-group">
       <div class="section-title">Envelope Geometry</div>
@@ -206,9 +268,9 @@
       <div class="control-row">
         <div class="control-header">
           <span>Control Points</span>
-          <span class="control-value" id="val-points">60</span>
+          <span class="control-value" id="val-points">75</span>
         </div>
-        <input type="range" id="param-points" min="15" max="150" step="1" value="60">
+        <input type="range" id="param-points" min="15" max="150" step="1" value="75">
       </div>
 
       <div class="control-row">
@@ -346,9 +408,9 @@
       <div class="control-row">
         <div class="control-header">
           <span>Top Amplitude (px)</span>
-          <span class="control-value" id="val-amp-top">48</span>
+          <span class="control-value" id="val-amp-top">56</span>
         </div>
-        <input type="range" id="param-amp-top" min="0" max="120" step="1" value="48">
+        <input type="range" id="param-amp-top" min="0" max="120" step="1" value="56">
       </div>
     </div>
 
@@ -358,9 +420,6 @@
         <button id="btn-toggle-anim">Pause Animation</button>
         <button id="btn-randomize">Randomize Seeds</button>
       </div>
-      <div class="btn-row">
-        <button id="btn-toggle-points">Toggle Points</button>
-      </div>
     </div>
   </aside>
 
@@ -368,7 +427,7 @@
     // Configuration & Parameters
     const params = {
       curveShift: 0,
-      numPoints: 60,
+      numPoints: 75,
       height: 340,
       width: 95,
       // Circle warp fBm parameters
@@ -387,16 +446,19 @@
       lrGlobalOffset: 0,
       // Shared top-to-bottom warp amplitude gradient
       bottomAmp: 4,
-      topAmp: 48,
+      topAmp: 56,
       speedLeft: 2.2,
       speedRight: 2.6,
       animate: true,
-      showPoints: true
+      // Display toggles
+      showPolygons: true,
+      showCurves: true,
+      showGuides: true,
+      showPoints: false
     };
 
     const centerX = 300;
     const baseY = 500;
-    const outerBoundOffset = 260;
 
     let leftHarmonics = [];
     let rightHarmonics = [];
@@ -410,11 +472,8 @@
       rightLrHarmonics = [];
 
       for (let i = 0; i < 12; i++) {
-        // Small random jitter around each octave so fBm lacunarity & gain stay predictable
-        const jitter = 1 + (Math.random() * 0.16 - 0.08);
-
         leftHarmonics.push({
-          freqJitter: jitter,
+          freqJitter: 1 + (Math.random() * 0.16 - 0.08),
           offset: Math.random() * Math.PI * 2
         });
 
@@ -436,10 +495,7 @@
     }
 
     /**
-     * Generates evenly spaced control points along a teardrop profile,
-     * applying `horizontalShift` so positive values push the two curves
-     * inward toward each other (increasing overlap) and negative values
-     * pull them outward (decreasing overlap).
+     * Generates evenly spaced control points along a teardrop profile.
      */
     function getTeardropEnvelope(numPoints, height, maxWidth, side, horizontalShift) {
       const denseSamples = 400;
@@ -487,10 +543,6 @@
       return evenPoints;
     }
 
-    /**
-     * Evaluates an fBm harmonic series across `count` octaves:
-     * octave i uses frequency `baseFreq * lacunarity^i` and weight `gain^i`.
-     */
     function evalFbmOctaves(harmonics, count, baseFreq, lacunarity, gain, t, time, globalOffset, timeScale = 1) {
       let sumSin = 0;
       let sumCos = 0;
@@ -519,10 +571,6 @@
       };
     }
 
-    /**
-     * Applies circle warp and left-to-right sine warp using fBm octaves
-     * and the shared top-to-bottom amplitude gradient.
-     */
     function applyWarps(points, circleHarmonics, lrHarmonics, time) {
       return points.map((pt) => {
         const gradAmp = params.bottomAmp + (params.topAmp - params.bottomAmp) * pt.t;
@@ -560,11 +608,114 @@
       });
     }
 
-    const polyLeft = document.getElementById('poly-left');
-    const polyRight = document.getElementById('poly-right');
+    /**
+     * Line segment intersection helper between segment (p1->p2) and (p3->p4).
+     * Returns { x, y, t, u } if intersecting within [0, 1], or null otherwise.
+     */
+    function intersectSegments(p1, p2, p3, p4) {
+      const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
+      if (Math.abs(denom) < 1e-6) return null;
+
+      const t = ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) / denom;
+      const u = -((p1.x - p2.x) * (p1.y - p3.y) - (p1.y - p2.y) * (p1.x - p3.x)) / denom;
+
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return {
+          x: p1.x + t * (p2.x - p1.x),
+          y: p1.y + t * (p2.y - p1.y),
+          t,
+          u
+        };
+      }
+      return null;
+    }
+
+    /**
+     * Constructs separate closed polygon vertex lists for each overlapping region
+     * between `leftCurve` and `rightCurve` (where leftCurve.x <= rightCurve.x).
+     * Whenever the two curves cross over, the current polygon is terminated at the
+     * exact intersection point, and a new polygon begins at the next crossover
+     * where the curves re-enter an overlapping state.
+     */
+    function buildOverlapPolygons(leftCurve, rightCurve) {
+      const polygons = [];
+      let currentLeft = [];
+      let currentRight = [];
+
+      const n = Math.min(leftCurve.length, rightCurve.length);
+      if (n < 2) return polygons;
+
+      // Overlapping state: left boundary is to the left of (or touching) right boundary
+      let inOverlap = leftCurve[0].x <= rightCurve[0].x;
+      if (inOverlap) {
+        currentLeft.push(leftCurve[0]);
+        currentRight.push(rightCurve[0]);
+      }
+
+      for (let i = 0; i < n - 1; i++) {
+        const l0 = leftCurve[i];
+        const l1 = leftCurve[i + 1];
+        const r0 = rightCurve[i];
+        const r1 = rightCurve[i + 1];
+
+        const nextInOverlap = l1.x <= r1.x;
+
+        if (inOverlap && nextInOverlap) {
+          // Both endpoints remain in overlap; continue accumulating vertices
+          currentLeft.push(l1);
+          currentRight.push(r1);
+        } else if (inOverlap && !nextInOverlap) {
+          // Curves cross out of overlap: terminate current polygon at crossover point
+          const hit = intersectSegments(l0, l1, r0, r1);
+          const crossPt = hit
+            ? { x: hit.x, y: hit.y }
+            : { x: (l0.x + r0.x) * 0.5, y: (l0.y + r0.y) * 0.5 };
+
+          currentLeft.push(crossPt);
+          // Close polygon by traversing left side up, then right side down in reverse
+          const poly = [...currentLeft, ...currentRight.reverse()];
+          if (poly.length >= 3) {
+            polygons.push(poly);
+          }
+
+          currentLeft = [];
+          currentRight = [];
+          inOverlap = false;
+        } else if (!inOverlap && nextInOverlap) {
+          // Curves cross back into overlap: start a brand-new polygon at crossover point
+          const hit = intersectSegments(l0, l1, r0, r1);
+          const crossPt = hit
+            ? { x: hit.x, y: hit.y }
+            : { x: (l1.x + r1.x) * 0.5, y: (l1.y + r1.y) * 0.5 };
+
+          currentLeft = [crossPt, l1];
+          currentRight = [r1];
+          inOverlap = true;
+        }
+        // If !inOverlap && !nextInOverlap, curves remain separated (cancelled out); skip
+      }
+
+      // Close any active overlap polygon at the top tip of the curves
+      if (inOverlap && currentLeft.length > 0) {
+        const poly = [...currentLeft, ...currentRight.reverse()];
+        if (poly.length >= 3) {
+          polygons.push(poly);
+        }
+      }
+
+      return polygons;
+    }
+
+    // DOM References
+    const curveLeft = document.getElementById('curve-left');
+    const curveRight = document.getElementById('curve-right');
     const baseLeft = document.getElementById('base-left');
     const baseRight = document.getElementById('base-right');
+    const warpedCurvesGroup = document.getElementById('warped-curves');
+    const envelopeGuidesGroup = document.getElementById('envelope-guides');
+    const overlapGroup = document.getElementById('overlap-polygons');
     const pointsGroup = document.getElementById('control-points');
+    const polyCountLabel = document.getElementById('poly-count');
 
     let animTime = 0;
     let lastTimestamp = 0;
@@ -581,30 +732,41 @@
       const leftEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'left', params.curveShift);
       const rightEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'right', params.curveShift);
 
-      baseLeft.setAttribute('points', leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-      baseRight.setAttribute('points', rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      // Update unwarped envelope guides
+      envelopeGuidesGroup.style.display = params.showGuides ? '' : 'none';
+      if (params.showGuides) {
+        baseLeft.setAttribute('points', leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseRight.setAttribute('points', rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      }
 
+      // Apply circle + left-to-right warps
       const warpedLeft = applyWarps(leftEnv, leftHarmonics, leftLrHarmonics, animTime * params.speedLeft);
       const warpedRight = applyWarps(rightEnv, rightHarmonics, rightLrHarmonics, animTime * params.speedRight);
 
-      const topY = baseY - params.height - 60;
-      const botY = baseY + 30;
+      // Render displaced base curves as open strokes only (no fill)
+      warpedCurvesGroup.style.display = params.showCurves ? '' : 'none';
+      if (params.showCurves) {
+        curveLeft.setAttribute('points', warpedLeft.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        curveRight.setAttribute('points', warpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      }
 
-      const leftPolyPoints = [
-        ...warpedLeft,
-        { x: centerX + outerBoundOffset, y: topY },
-        { x: centerX + outerBoundOffset, y: botY }
-      ];
+      // Build and render separate filled SVG <polygon> elements for each overlapping segment
+      const overlapPolys = buildOverlapPolygons(warpedLeft, warpedRight);
+      polyCountLabel.textContent = overlapPolys.length;
 
-      const rightPolyPoints = [
-        ...warpedRight,
-        { x: centerX - outerBoundOffset, y: topY },
-        { x: centerX - outerBoundOffset, y: botY }
-      ];
+      overlapGroup.style.display = params.showPolygons ? '' : 'none';
+      if (params.showPolygons) {
+        let polysHTML = '';
+        for (let i = 0; i < overlapPolys.length; i++) {
+          const ptsStr = overlapPolys[i]
+            .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+            .join(' ');
+          polysHTML += `<polygon points="${ptsStr}" fill="url(#flame-grad)" fill-opacity="0.88" stroke="#ffb347" stroke-width="1" stroke-linejoin="round" />`;
+        }
+        overlapGroup.innerHTML = polysHTML;
+      }
 
-      polyLeft.setAttribute('points', leftPolyPoints.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-      polyRight.setAttribute('points', rightPolyPoints.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-
+      // Optional control point dots
       if (params.showPoints) {
         let circlesHTML = '';
         for (let i = 0; i < warpedLeft.length; i++) {
@@ -627,6 +789,18 @@
         display.textContent = slider.value;
       });
     }
+
+    function bindCheckbox(id, paramKey) {
+      const checkbox = document.getElementById(id);
+      checkbox.addEventListener('change', () => {
+        params[paramKey] = checkbox.checked;
+      });
+    }
+
+    bindCheckbox('opt-show-polygons', 'showPolygons');
+    bindCheckbox('opt-show-curves', 'showCurves');
+    bindCheckbox('opt-show-guides', 'showGuides');
+    bindCheckbox('opt-show-points', 'showPoints');
 
     bindSlider('param-shift', 'val-shift', 'curveShift', parseFloat);
     bindSlider('param-points', 'val-points', 'numPoints', parseInt);
@@ -657,10 +831,6 @@
 
     document.getElementById('btn-randomize').addEventListener('click', () => {
       generateHarmonics();
-    });
-
-    document.getElementById('btn-toggle-points').addEventListener('click', () => {
-      params.showPoints = !params.showPoints;
     });
 
     generateHarmonics();
