@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Solid Fill & Toggleable Tip</title>
+  <title>Procedural Flame Curves - Independent Layer Toggles</title>
   <style>
     :root {
       --bg: #111318;
@@ -49,7 +49,7 @@
 
     /* Controls Sidebar */
     .controls {
-      width: 350px;
+      width: 360px;
       background-color: var(--panel);
       border-left: 1px solid var(--border);
       padding: 20px;
@@ -68,13 +68,23 @@
       padding-bottom: 12px;
     }
 
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
     .section-title {
       font-size: 0.75rem;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--muted);
-      margin-bottom: 8px;
       font-weight: 600;
+    }
+
+    .section-header .section-title {
+      margin-bottom: 0;
     }
 
     .control-group {
@@ -97,6 +107,7 @@
       display: flex;
       justify-content: space-between;
       font-size: 0.8rem;
+      align-items: center;
     }
 
     .control-value {
@@ -111,6 +122,16 @@
       cursor: pointer;
     }
 
+    input[type="color"] {
+      width: 44px;
+      height: 22px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+
     .checkbox-row {
       display: flex;
       align-items: center;
@@ -120,10 +141,19 @@
       padding: 2px 0;
     }
 
-    .checkbox-row input[type="checkbox"] {
+    input[type="checkbox"] {
       accent-color: var(--accent);
       width: 15px;
       height: 15px;
+      cursor: pointer;
+    }
+
+    .layer-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text);
       cursor: pointer;
     }
 
@@ -196,16 +226,22 @@
       <!-- Center reference axis -->
       <line x1="300" y1="50" x2="300" y2="550" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
 
-      <!-- Base teardrop envelopes (unwarped guides) -->
+      <!-- Base teardrop envelopes (unwarped guides for the three layers) -->
       <g id="envelope-guides">
-        <polyline id="base-left" fill="none" stroke="rgba(0, 210, 255, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
-        <polyline id="base-right" fill="none" stroke="rgba(255, 85, 119, 0.25)" stroke-width="1.5" stroke-dasharray="3 3" />
+        <polyline id="base-left-outer" fill="none" stroke="rgba(255, 77, 28, 0.25)" stroke-width="1.2" stroke-dasharray="3 3" />
+        <polyline id="base-right-outer" fill="none" stroke="rgba(255, 77, 28, 0.25)" stroke-width="1.2" stroke-dasharray="3 3" />
+        <polyline id="base-left-middle" fill="none" stroke="rgba(255, 140, 26, 0.25)" stroke-width="1.2" stroke-dasharray="3 3" />
+        <polyline id="base-right-middle" fill="none" stroke="rgba(255, 140, 26, 0.25)" stroke-width="1.2" stroke-dasharray="3 3" />
+        <polyline id="base-left-core" fill="none" stroke="rgba(255, 217, 61, 0.3)" stroke-width="1.2" stroke-dasharray="3 3" />
+        <polyline id="base-right-core" fill="none" stroke="rgba(255, 217, 61, 0.3)" stroke-width="1.2" stroke-dasharray="3 3" />
       </g>
 
-      <!-- Resulting Overlapping Flame Polygons (split at each crossover) -->
-      <g id="overlap-polygons"></g>
+      <!-- Three Flame Polygon Layers (Outer -> Middle -> Core) -->
+      <g id="layer-outer"></g>
+      <g id="layer-middle"></g>
+      <g id="layer-core"></g>
 
-      <!-- Warped Left and Right Curves (shown as displaced lines only, no fill) -->
+      <!-- Shared Warped Left and Right Curves (shown as displaced lines only, no fill) -->
       <g id="warped-curves">
         <polyline id="curve-left" fill="none" stroke="#00d2ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
         <polyline id="curve-right" fill="none" stroke="#ff5577" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
@@ -216,9 +252,11 @@
     </svg>
 
     <div class="legend">
-      <div class="legend-item"><span class="swatch" style="background:#ff6b35"></span> Overlapping Flame Polygons (<span id="poly-count">1</span>)</div>
-      <div class="legend-item"><span class="line-swatch" style="background:#00d2ff"></span> Left Displaced Curve</div>
-      <div class="legend-item"><span class="line-swatch" style="background:#ff5577"></span> Right Displaced Curve</div>
+      <div class="legend-item" id="legend-outer"><span class="swatch" id="legend-swatch-outer" style="background:#ff4d1c"></span> Outer Polygons (<span id="poly-count-outer">0</span>)</div>
+      <div class="legend-item" id="legend-middle"><span class="swatch" id="legend-swatch-middle" style="background:#ff8c1a"></span> Middle Polygons (<span id="poly-count-middle">0</span>)</div>
+      <div class="legend-item" id="legend-core"><span class="swatch" id="legend-swatch-core" style="background:#ffd93d"></span> Core Polygons (<span id="poly-count-core">0</span>)</div>
+      <div class="legend-item"><span class="line-swatch" style="background:#00d2ff"></span> Shared Left Displaced Curve</div>
+      <div class="legend-item"><span class="line-swatch" style="background:#ff5577"></span> Shared Right Displaced Curve</div>
     </div>
   </div>
 
@@ -229,7 +267,7 @@
       <div class="section-title">Display Options</div>
 
       <label class="checkbox-row">
-        <span>Show Resulting Overlap Polygons</span>
+        <span>Show Flame Polygons</span>
         <input type="checkbox" id="opt-show-polygons" checked>
       </label>
 
@@ -239,7 +277,7 @@
       </label>
 
       <label class="checkbox-row">
-        <span>Show Displaced Base Curves</span>
+        <span>Show Shared Displaced Curves</span>
         <input type="checkbox" id="opt-show-curves" checked>
       </label>
 
@@ -254,16 +292,135 @@
       </label>
     </div>
 
+    <!-- Layer 1: Outer (Red-Orange) -->
     <div class="control-group">
-      <div class="section-title">Envelope Geometry</div>
+      <div class="section-header">
+        <span class="section-title">Outer Layer (Red-Orange)</span>
+        <label class="layer-toggle">
+          <span>Enabled</span>
+          <input type="checkbox" id="opt-layer-outer" checked>
+        </label>
+      </div>
 
       <div class="control-row">
         <div class="control-header">
-          <span>Curve Horizontal Shift</span>
-          <span class="control-value" id="val-shift">0</span>
+          <span>Outer Color</span>
+          <input type="color" id="layer-outer-color" value="#ff4d1c">
         </div>
-        <input type="range" id="param-shift" min="-140" max="140" step="2" value="0">
       </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Horizontal Shift</span>
+          <span class="control-value" id="val-outer-shift">-10</span>
+        </div>
+        <input type="range" id="param-outer-shift" min="-140" max="140" step="2" value="-10">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Flame Height</span>
+          <span class="control-value" id="val-outer-height">350</span>
+        </div>
+        <input type="range" id="param-outer-height" min="120" max="460" step="5" value="350">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Teardrop Width</span>
+          <span class="control-value" id="val-outer-width">105</span>
+        </div>
+        <input type="range" id="param-outer-width" min="25" max="190" step="2" value="105">
+      </div>
+    </div>
+
+    <!-- Layer 2: Middle (Orange) -->
+    <div class="control-group">
+      <div class="section-header">
+        <span class="section-title">Middle Layer (Orange)</span>
+        <label class="layer-toggle">
+          <span>Enabled</span>
+          <input type="checkbox" id="opt-layer-middle" checked>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Middle Color</span>
+          <input type="color" id="layer-middle-color" value="#ff8c1a">
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Horizontal Shift</span>
+          <span class="control-value" id="val-middle-shift">0</span>
+        </div>
+        <input type="range" id="param-middle-shift" min="-140" max="140" step="2" value="0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Flame Height</span>
+          <span class="control-value" id="val-middle-height">280</span>
+        </div>
+        <input type="range" id="param-middle-height" min="120" max="460" step="5" value="280">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Teardrop Width</span>
+          <span class="control-value" id="val-middle-width">82</span>
+        </div>
+        <input type="range" id="param-middle-width" min="25" max="190" step="2" value="82">
+      </div>
+    </div>
+
+    <!-- Layer 3: Core (Yellow) -->
+    <div class="control-group">
+      <div class="section-header">
+        <span class="section-title">Core Layer (Yellow)</span>
+        <label class="layer-toggle">
+          <span>Enabled</span>
+          <input type="checkbox" id="opt-layer-core" checked>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Core Color</span>
+          <input type="color" id="layer-core-color" value="#ffd93d">
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Horizontal Shift</span>
+          <span class="control-value" id="val-core-shift">8</span>
+        </div>
+        <input type="range" id="param-core-shift" min="-140" max="140" step="2" value="8">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Flame Height</span>
+          <span class="control-value" id="val-core-height">195</span>
+        </div>
+        <input type="range" id="param-core-height" min="100" max="460" step="5" value="195">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Teardrop Width</span>
+          <span class="control-value" id="val-core-width">56</span>
+        </div>
+        <input type="range" id="param-core-width" min="20" max="190" step="2" value="56">
+      </div>
+    </div>
+
+    <!-- Shared Curve Sampling & Warp Parameters -->
+    <div class="control-group">
+      <div class="section-title">Shared Curve Sampling</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -272,26 +429,10 @@
         </div>
         <input type="range" id="param-points" min="15" max="150" step="1" value="75">
       </div>
-
-      <div class="control-row">
-        <div class="control-header">
-          <span>Flame Height</span>
-          <span class="control-value" id="val-height">340</span>
-        </div>
-        <input type="range" id="param-height" min="150" max="450" step="5" value="340">
-      </div>
-
-      <div class="control-row">
-        <div class="control-header">
-          <span>Teardrop Width</span>
-          <span class="control-value" id="val-width">95</span>
-        </div>
-        <input type="range" id="param-width" min="30" max="180" step="2" value="95">
-      </div>
     </div>
 
     <div class="control-group">
-      <div class="section-title">Circle Warp (fBm Harmonics)</div>
+      <div class="section-title">Shared Circle Warp (fBm Harmonics)</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -343,7 +484,7 @@
     </div>
 
     <div class="control-group">
-      <div class="section-title">Left-to-Right Sin Warp (fBm)</div>
+      <div class="section-title">Shared Left-to-Right Sin Warp (fBm)</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -395,7 +536,7 @@
     </div>
 
     <div class="control-group">
-      <div class="section-title">Vertical Amplitude Gradient</div>
+      <div class="section-title">Shared Vertical Amplitude Gradient</div>
 
       <div class="control-row">
         <div class="control-header">
@@ -426,18 +567,39 @@
   <script>
     // Configuration & Parameters
     const params = {
-      curveShift: 0,
       numPoints: 75,
-      height: 340,
-      width: 95,
-      // Circle warp fBm parameters
+      // Independent per-layer polygon construction parameters
+      layers: {
+        outer: {
+          enabled: true,
+          color: '#ff4d1c',
+          shift: -10,
+          height: 350,
+          width: 105
+        },
+        middle: {
+          enabled: true,
+          color: '#ff8c1a',
+          shift: 0,
+          height: 280,
+          width: 82
+        },
+        core: {
+          enabled: true,
+          color: '#ffd93d',
+          shift: 8,
+          height: 195,
+          width: 56
+        }
+      },
+      // Shared circle warp fBm parameters
       numCurves: 4,
       baseFreq: 2.5,
       lacunarity: 2.0,
       gain: 0.5,
       ampMultiplier: 1.0,
       globalOffset: 0,
-      // Left-to-right sin warp fBm parameters
+      // Shared left-to-right sin warp fBm parameters
       lrNumCurves: 3,
       lrBaseFreq: 2.0,
       lrLacunarity: 2.0,
@@ -496,7 +658,8 @@
     }
 
     /**
-     * Generates evenly spaced control points along a teardrop profile.
+     * Generates evenly spaced control points along a teardrop profile
+     * for a specific layer's height, width, and horizontal shift.
      */
     function getTeardropEnvelope(numPoints, height, maxWidth, side, horizontalShift) {
       const denseSamples = 400;
@@ -609,11 +772,6 @@
       });
     }
 
-    /**
-     * Rasterizes a curve across discrete horizontal scanline levels (rows of height `levelStep`),
-     * collecting all X intersections at each level and returning a Map<levelIndex, { x, y }>
-     * containing a single representative point per horizontal level.
-     */
     function extractLevelExtrema(curve, levelStep = 4, mode = 'leftmost') {
       const levelBuckets = new Map();
 
@@ -656,10 +814,6 @@
       return result;
     }
 
-    /**
-     * Finds the highest point (smallest Y in SVG coordinates) across the two warped curves.
-     * Compares each warped curve's highest point and selects whichever reaches higher.
-     */
     function getHighestWarpedPoint(leftCurve, rightCurve) {
       let highestLeft = null;
       for (let i = 0; i < leftCurve.length; i++) {
@@ -682,9 +836,6 @@
       return { x: chosen.x, y: chosen.y };
     }
 
-    /**
-     * Line segment intersection helper between segment (p1->p2) and (p3->p4).
-     */
     function intersectSegments(p1, p2, p3, p4) {
       const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
       if (Math.abs(denom) < 1e-6) return null;
@@ -701,12 +852,6 @@
       return null;
     }
 
-    /**
-     * Builds paired horizontal-level samples only for levels where BOTH curves have
-     * a point, constructs separate filled polygons for each overlapping span, and
-     * optionally connects the topmost overlap points through the highest point of
-     * either warped curve when `includeTip` is true.
-     */
     function buildOverlapPolygonsFromLevels(leftCurve, rightCurve, levelStep = 4, includeTip = true) {
       const leftByLevel = extractLevelExtrema(leftCurve, levelStep, 'leftmost');
       const rightByLevel = extractLevelExtrema(rightCurve, levelStep, 'rightmost');
@@ -800,19 +945,103 @@
       return polygons;
     }
 
+    function constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, layerCfg, levelStep, includeTip) {
+      const layerLeftEnv = getTeardropEnvelope(
+        params.numPoints,
+        layerCfg.height,
+        layerCfg.width,
+        'left',
+        layerCfg.shift
+      );
+      const layerRightEnv = getTeardropEnvelope(
+        params.numPoints,
+        layerCfg.height,
+        layerCfg.width,
+        'right',
+        layerCfg.shift
+      );
+
+      if (!layerCfg.enabled) {
+        return {
+          polygons: [],
+          leftEnv: layerLeftEnv,
+          rightEnv: layerRightEnv
+        };
+      }
+
+      const baseZeroLeft = getTeardropEnvelope(params.numPoints, params.layers.outer.height, params.layers.outer.width, 'left', 0);
+      const baseZeroRight = getTeardropEnvelope(params.numPoints, params.layers.outer.height, params.layers.outer.width, 'right', 0);
+
+      const warpedLeft = layerLeftEnv.map((pt, idx) => {
+        const ref = baseZeroLeft[idx] || pt;
+        const dx = sharedWarpedLeft[idx] ? sharedWarpedLeft[idx].x - ref.x : 0;
+        const dy = sharedWarpedLeft[idx] ? sharedWarpedLeft[idx].y - ref.y : 0;
+        const heightScale = layerCfg.height / params.layers.outer.height;
+        return {
+          x: pt.x + dx,
+          y: baseY - (baseY - pt.y) + dy * heightScale
+        };
+      });
+
+      const warpedRight = layerRightEnv.map((pt, idx) => {
+        const ref = baseZeroRight[idx] || pt;
+        const dx = sharedWarpedRight[idx] ? sharedWarpedRight[idx].x - ref.x : 0;
+        const dy = sharedWarpedRight[idx] ? sharedWarpedRight[idx].y - ref.y : 0;
+        const heightScale = layerCfg.height / params.layers.outer.height;
+        return {
+          x: pt.x + dx,
+          y: baseY - (baseY - pt.y) + dy * heightScale
+        };
+      });
+
+      const polygons = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, levelStep, includeTip);
+      return {
+        polygons,
+        leftEnv: layerLeftEnv,
+        rightEnv: layerRightEnv
+      };
+    }
+
     // DOM References
     const curveLeft = document.getElementById('curve-left');
     const curveRight = document.getElementById('curve-right');
-    const baseLeft = document.getElementById('base-left');
-    const baseRight = document.getElementById('base-right');
+    const baseLeftOuter = document.getElementById('base-left-outer');
+    const baseRightOuter = document.getElementById('base-right-outer');
+    const baseLeftMiddle = document.getElementById('base-left-middle');
+    const baseRightMiddle = document.getElementById('base-right-middle');
+    const baseLeftCore = document.getElementById('base-left-core');
+    const baseRightCore = document.getElementById('base-right-core');
+
     const warpedCurvesGroup = document.getElementById('warped-curves');
     const envelopeGuidesGroup = document.getElementById('envelope-guides');
-    const overlapGroup = document.getElementById('overlap-polygons');
+    const layerOuterGroup = document.getElementById('layer-outer');
+    const layerMiddleGroup = document.getElementById('layer-middle');
+    const layerCoreGroup = document.getElementById('layer-core');
     const pointsGroup = document.getElementById('control-points');
-    const polyCountLabel = document.getElementById('poly-count');
+
+    const legendOuter = document.getElementById('legend-outer');
+    const legendMiddle = document.getElementById('legend-middle');
+    const legendCore = document.getElementById('legend-core');
+    const polyCountOuter = document.getElementById('poly-count-outer');
+    const polyCountMiddle = document.getElementById('poly-count-middle');
+    const polyCountCore = document.getElementById('poly-count-core');
+    const swatchOuter = document.getElementById('legend-swatch-outer');
+    const swatchMiddle = document.getElementById('legend-swatch-middle');
+    const swatchCore = document.getElementById('legend-swatch-core');
 
     let animTime = 0;
     let lastTimestamp = 0;
+
+    function renderPolygonsToGroup(groupEl, polygons, color) {
+      let html = '';
+      for (let i = 0; i < polygons.length; i++) {
+        const ptsStr = polygons[i]
+          .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+          .join(' ');
+        html += `<polygon points="${ptsStr}" fill="${color}" fill-opacity="0.92" stroke="${color}" stroke-width="0.75" stroke-linejoin="round" />`;
+      }
+      groupEl.innerHTML = html;
+    }
 
     function render(timestamp) {
       if (!lastTimestamp) lastTimestamp = timestamp;
@@ -823,44 +1052,98 @@
         animTime += dt;
       }
 
-      const leftEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'left', params.curveShift);
-      const rightEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'right', params.curveShift);
+      // 1. Compute the single shared left & right flame curves
+      const sharedLeftEnv = getTeardropEnvelope(
+        params.numPoints,
+        params.layers.outer.height,
+        params.layers.outer.width,
+        'left',
+        0
+      );
+      const sharedRightEnv = getTeardropEnvelope(
+        params.numPoints,
+        params.layers.outer.height,
+        params.layers.outer.width,
+        'right',
+        0
+      );
 
-      envelopeGuidesGroup.style.display = params.showGuides ? '' : 'none';
-      if (params.showGuides) {
-        baseLeft.setAttribute('points', leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-        baseRight.setAttribute('points', rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-      }
+      const sharedWarpedLeft = applyWarps(sharedLeftEnv, leftHarmonics, leftLrHarmonics, animTime * params.speedLeft);
+      const sharedWarpedRight = applyWarps(sharedRightEnv, rightHarmonics, rightLrHarmonics, animTime * params.speedRight);
 
-      const warpedLeft = applyWarps(leftEnv, leftHarmonics, leftLrHarmonics, animTime * params.speedLeft);
-      const warpedRight = applyWarps(rightEnv, rightHarmonics, rightLrHarmonics, animTime * params.speedRight);
-
+      // Render shared displaced curves (lines only, no fill)
       warpedCurvesGroup.style.display = params.showCurves ? '' : 'none';
       if (params.showCurves) {
-        curveLeft.setAttribute('points', warpedLeft.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-        curveRight.setAttribute('points', warpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        curveLeft.setAttribute('points', sharedWarpedLeft.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        curveRight.setAttribute('points', sharedWarpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       }
 
-      const overlapPolys = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, 4, params.showTip);
-      polyCountLabel.textContent = overlapPolys.length;
+      // 2. Independent polygon construction for each of the three color levels
+      const outerData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.outer, 4, params.showTip);
+      const middleData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.middle, 4, params.showTip);
+      const coreData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.core, 4, params.showTip);
 
-      overlapGroup.style.display = params.showPolygons ? '' : 'none';
-      if (params.showPolygons) {
-        let polysHTML = '';
-        for (let i = 0; i < overlapPolys.length; i++) {
-          const ptsStr = overlapPolys[i]
-            .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-            .join(' ');
-          polysHTML += `<polygon points="${ptsStr}" fill="#ff6b35" fill-opacity="0.88" stroke="#ffb347" stroke-width="1" stroke-linejoin="round" />`;
+      polyCountOuter.textContent = outerData.polygons.length;
+      polyCountMiddle.textContent = middleData.polygons.length;
+      polyCountCore.textContent = coreData.polygons.length;
+
+      swatchOuter.style.background = params.layers.outer.color;
+      swatchMiddle.style.background = params.layers.middle.color;
+      swatchCore.style.background = params.layers.core.color;
+
+      legendOuter.style.opacity = params.layers.outer.enabled ? '1' : '0.4';
+      legendMiddle.style.opacity = params.layers.middle.enabled ? '1' : '0.4';
+      legendCore.style.opacity = params.layers.core.enabled ? '1' : '0.4';
+
+      // Envelope guides for enabled layers
+      envelopeGuidesGroup.style.display = params.showGuides ? '' : 'none';
+      if (params.showGuides) {
+        baseLeftOuter.style.display = params.layers.outer.enabled ? '' : 'none';
+        baseRightOuter.style.display = params.layers.outer.enabled ? '' : 'none';
+        baseLeftMiddle.style.display = params.layers.middle.enabled ? '' : 'none';
+        baseRightMiddle.style.display = params.layers.middle.enabled ? '' : 'none';
+        baseLeftCore.style.display = params.layers.core.enabled ? '' : 'none';
+        baseRightCore.style.display = params.layers.core.enabled ? '' : 'none';
+
+        baseLeftOuter.setAttribute('points', outerData.leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseRightOuter.setAttribute('points', outerData.rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseLeftMiddle.setAttribute('points', middleData.leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseRightMiddle.setAttribute('points', middleData.rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseLeftCore.setAttribute('points', coreData.leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        baseRightCore.setAttribute('points', coreData.rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      }
+
+      // Render filled polygons in stacking order: Outer -> Middle -> Core
+      const showPolys = params.showPolygons;
+      layerOuterGroup.style.display = (showPolys && params.layers.outer.enabled) ? '' : 'none';
+      layerMiddleGroup.style.display = (showPolys && params.layers.middle.enabled) ? '' : 'none';
+      layerCoreGroup.style.display = (showPolys && params.layers.core.enabled) ? '' : 'none';
+
+      if (showPolys) {
+        if (params.layers.outer.enabled) {
+          renderPolygonsToGroup(layerOuterGroup, outerData.polygons, params.layers.outer.color);
+        } else {
+          layerOuterGroup.innerHTML = '';
         }
-        overlapGroup.innerHTML = polysHTML;
+
+        if (params.layers.middle.enabled) {
+          renderPolygonsToGroup(layerMiddleGroup, middleData.polygons, params.layers.middle.color);
+        } else {
+          layerMiddleGroup.innerHTML = '';
+        }
+
+        if (params.layers.core.enabled) {
+          renderPolygonsToGroup(layerCoreGroup, coreData.polygons, params.layers.core.color);
+        } else {
+          layerCoreGroup.innerHTML = '';
+        }
       }
 
       if (params.showPoints) {
         let circlesHTML = '';
-        for (let i = 0; i < warpedLeft.length; i++) {
-          circlesHTML += `<circle cx="${warpedLeft[i].x.toFixed(1)}" cy="${warpedLeft[i].y.toFixed(1)}" r="2" fill="#00d2ff" />`;
-          circlesHTML += `<circle cx="${warpedRight[i].x.toFixed(1)}" cy="${warpedRight[i].y.toFixed(1)}" r="2" fill="#ff5577" />`;
+        for (let i = 0; i < sharedWarpedLeft.length; i++) {
+          circlesHTML += `<circle cx="${sharedWarpedLeft[i].x.toFixed(1)}" cy="${sharedWarpedLeft[i].y.toFixed(1)}" r="2" fill="#00d2ff" />`;
+          circlesHTML += `<circle cx="${sharedWarpedRight[i].x.toFixed(1)}" cy="${sharedWarpedRight[i].y.toFixed(1)}" r="2" fill="#ff5577" />`;
         }
         pointsGroup.innerHTML = circlesHTML;
       } else {
@@ -870,11 +1153,12 @@
       requestAnimationFrame(render);
     }
 
-    function bindSlider(id, valId, paramKey, parser = parseFloat) {
+    function bindSlider(id, valId, setter, parser = parseFloat) {
       const slider = document.getElementById(id);
       const display = document.getElementById(valId);
       slider.addEventListener('input', () => {
-        params[paramKey] = parser(slider.value);
+        const val = parser(slider.value);
+        setter(val);
         display.textContent = slider.value;
       });
     }
@@ -886,33 +1170,70 @@
       });
     }
 
+    function bindLayerToggle(id, layerKey) {
+      const checkbox = document.getElementById(id);
+      checkbox.addEventListener('change', () => {
+        params.layers[layerKey].enabled = checkbox.checked;
+      });
+    }
+
+    function bindColor(id, layerKey) {
+      const picker = document.getElementById(id);
+      picker.addEventListener('input', () => {
+        params.layers[layerKey].color = picker.value;
+      });
+    }
+
     bindCheckbox('opt-show-polygons', 'showPolygons');
     bindCheckbox('opt-show-tip', 'showTip');
     bindCheckbox('opt-show-curves', 'showCurves');
     bindCheckbox('opt-show-guides', 'showGuides');
     bindCheckbox('opt-show-points', 'showPoints');
 
-    bindSlider('param-shift', 'val-shift', 'curveShift', parseFloat);
-    bindSlider('param-points', 'val-points', 'numPoints', parseInt);
-    bindSlider('param-height', 'val-height', 'height', parseFloat);
-    bindSlider('param-width', 'val-width', 'width', parseFloat);
+    // Layer enable checkboxes
+    bindLayerToggle('opt-layer-outer', 'outer');
+    bindLayerToggle('opt-layer-middle', 'middle');
+    bindLayerToggle('opt-layer-core', 'core');
 
-    bindSlider('param-curves', 'val-curves', 'numCurves', parseInt);
-    bindSlider('param-freq', 'val-freq', 'baseFreq', parseFloat);
-    bindSlider('param-lacunarity', 'val-lacunarity', 'lacunarity', parseFloat);
-    bindSlider('param-gain', 'val-gain', 'gain', parseFloat);
-    bindSlider('param-amp', 'val-amp', 'ampMultiplier', parseFloat);
-    bindSlider('param-offset', 'val-offset', 'globalOffset', parseFloat);
+    // Layer color pickers
+    bindColor('layer-outer-color', 'outer');
+    bindColor('layer-middle-color', 'middle');
+    bindColor('layer-core-color', 'core');
 
-    bindSlider('param-lr-curves', 'val-lr-curves', 'lrNumCurves', parseInt);
-    bindSlider('param-lr-freq', 'val-lr-freq', 'lrBaseFreq', parseFloat);
-    bindSlider('param-lr-lacunarity', 'val-lr-lacunarity', 'lrLacunarity', parseFloat);
-    bindSlider('param-lr-gain', 'val-lr-gain', 'lrGain', parseFloat);
-    bindSlider('param-lr-amp', 'val-lr-amp', 'lrAmpMultiplier', parseFloat);
-    bindSlider('param-lr-offset', 'val-lr-offset', 'lrGlobalOffset', parseFloat);
+    // Outer layer sliders
+    bindSlider('param-outer-shift', 'val-outer-shift', v => { params.layers.outer.shift = v; }, parseFloat);
+    bindSlider('param-outer-height', 'val-outer-height', v => { params.layers.outer.height = v; }, parseFloat);
+    bindSlider('param-outer-width', 'val-outer-width', v => { params.layers.outer.width = v; }, parseFloat);
 
-    bindSlider('param-amp-bottom', 'val-amp-bottom', 'bottomAmp', parseFloat);
-    bindSlider('param-amp-top', 'val-amp-top', 'topAmp', parseFloat);
+    // Middle layer sliders
+    bindSlider('param-middle-shift', 'val-middle-shift', v => { params.layers.middle.shift = v; }, parseFloat);
+    bindSlider('param-middle-height', 'val-middle-height', v => { params.layers.middle.height = v; }, parseFloat);
+    bindSlider('param-middle-width', 'val-middle-width', v => { params.layers.middle.width = v; }, parseFloat);
+
+    // Core layer sliders
+    bindSlider('param-core-shift', 'val-core-shift', v => { params.layers.core.shift = v; }, parseFloat);
+    bindSlider('param-core-height', 'val-core-height', v => { params.layers.core.height = v; }, parseFloat);
+    bindSlider('param-core-width', 'val-core-width', v => { params.layers.core.width = v; }, parseFloat);
+
+    // Shared sliders
+    bindSlider('param-points', 'val-points', v => { params.numPoints = v; }, parseInt);
+
+    bindSlider('param-curves', 'val-curves', v => { params.numCurves = v; }, parseInt);
+    bindSlider('param-freq', 'val-freq', v => { params.baseFreq = v; }, parseFloat);
+    bindSlider('param-lacunarity', 'val-lacunarity', v => { params.lacunarity = v; }, parseFloat);
+    bindSlider('param-gain', 'val-gain', v => { params.gain = v; }, parseFloat);
+    bindSlider('param-amp', 'val-amp', v => { params.ampMultiplier = v; }, parseFloat);
+    bindSlider('param-offset', 'val-offset', v => { params.globalOffset = v; }, parseFloat);
+
+    bindSlider('param-lr-curves', 'val-lr-curves', v => { params.lrNumCurves = v; }, parseInt);
+    bindSlider('param-lr-freq', 'val-lr-freq', v => { params.lrBaseFreq = v; }, parseFloat);
+    bindSlider('param-lr-lacunarity', 'val-lr-lacunarity', v => { params.lrLacunarity = v; }, parseFloat);
+    bindSlider('param-lr-gain', 'val-lr-gain', v => { params.lrGain = v; }, parseFloat);
+    bindSlider('param-lr-amp', 'val-lr-amp', v => { params.lrAmpMultiplier = v; }, parseFloat);
+    bindSlider('param-lr-offset', 'val-lr-offset', v => { params.lrGlobalOffset = v; }, parseFloat);
+
+    bindSlider('param-amp-bottom', 'val-amp-bottom', v => { params.bottomAmp = v; }, parseFloat);
+    bindSlider('param-amp-top', 'val-amp-top', v => { params.topAmp = v; }, parseFloat);
 
     document.getElementById('btn-toggle-anim').addEventListener('click', (e) => {
       params.animate = !params.animate;
