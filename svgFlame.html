@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Independent Layer Toggles</title>
+  <title>Procedural Flame Curves - Layer Y Shift</title>
   <style>
     :root {
       --bg: #111318;
@@ -319,6 +319,14 @@
 
       <div class="control-row">
         <div class="control-header">
+          <span>Y Shift (Up - / Down +)</span>
+          <span class="control-value" id="val-outer-y-shift">0</span>
+        </div>
+        <input type="range" id="param-outer-y-shift" min="-180" max="180" step="2" value="0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
           <span>Flame Height</span>
           <span class="control-value" id="val-outer-height">350</span>
         </div>
@@ -361,6 +369,14 @@
 
       <div class="control-row">
         <div class="control-header">
+          <span>Y Shift (Up - / Down +)</span>
+          <span class="control-value" id="val-middle-y-shift">0</span>
+        </div>
+        <input type="range" id="param-middle-y-shift" min="-180" max="180" step="2" value="0">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
           <span>Flame Height</span>
           <span class="control-value" id="val-middle-height">280</span>
         </div>
@@ -399,6 +415,14 @@
           <span class="control-value" id="val-core-shift">8</span>
         </div>
         <input type="range" id="param-core-shift" min="-140" max="140" step="2" value="8">
+      </div>
+
+      <div class="control-row">
+        <div class="control-header">
+          <span>Y Shift (Up - / Down +)</span>
+          <span class="control-value" id="val-core-y-shift">0</span>
+        </div>
+        <input type="range" id="param-core-y-shift" min="-180" max="180" step="2" value="0">
       </div>
 
       <div class="control-row">
@@ -568,12 +592,13 @@
     // Configuration & Parameters
     const params = {
       numPoints: 75,
-      // Independent per-layer polygon construction parameters
+      // Independent per-layer polygon construction & final Y shift parameters
       layers: {
         outer: {
           enabled: true,
           color: '#ff4d1c',
           shift: -10,
+          yShift: 0,
           height: 350,
           width: 105
         },
@@ -581,6 +606,7 @@
           enabled: true,
           color: '#ff8c1a',
           shift: 0,
+          yShift: 0,
           height: 280,
           width: 82
         },
@@ -588,6 +614,7 @@
           enabled: true,
           color: '#ffd93d',
           shift: 8,
+          yShift: 0,
           height: 195,
           width: 56
         }
@@ -945,6 +972,19 @@
       return polygons;
     }
 
+    /**
+     * Shifts polygon vertices vertically by `yShift` as the final step before rendering.
+     */
+    function applyFinalYShiftToPolygons(polygons, yShift) {
+      if (!yShift) return polygons;
+      return polygons.map(poly =>
+        poly.map(pt => ({
+          x: pt.x,
+          y: pt.y + yShift
+        }))
+      );
+    }
+
     function constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, layerCfg, levelStep, includeTip) {
       const layerLeftEnv = getTeardropEnvelope(
         params.numPoints,
@@ -994,9 +1034,11 @@
         };
       });
 
-      const polygons = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, levelStep, includeTip);
+      const rawPolygons = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, levelStep, includeTip);
+      const shiftedPolygons = applyFinalYShiftToPolygons(rawPolygons, layerCfg.yShift);
+
       return {
-        polygons,
+        polygons: shiftedPolygons,
         leftEnv: layerLeftEnv,
         rightEnv: layerRightEnv
       };
@@ -1078,7 +1120,7 @@
         curveRight.setAttribute('points', sharedWarpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       }
 
-      // 2. Independent polygon construction for each of the three color levels
+      // 2. Independent polygon construction for each of the three color levels (with final Y shift)
       const outerData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.outer, 4, params.showTip);
       const middleData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.middle, 4, params.showTip);
       const coreData = constructLayerPolygons(sharedWarpedLeft, sharedWarpedRight, params.layers.core, 4, params.showTip);
@@ -1202,16 +1244,19 @@
 
     // Outer layer sliders
     bindSlider('param-outer-shift', 'val-outer-shift', v => { params.layers.outer.shift = v; }, parseFloat);
+    bindSlider('param-outer-y-shift', 'val-outer-y-shift', v => { params.layers.outer.yShift = v; }, parseFloat);
     bindSlider('param-outer-height', 'val-outer-height', v => { params.layers.outer.height = v; }, parseFloat);
     bindSlider('param-outer-width', 'val-outer-width', v => { params.layers.outer.width = v; }, parseFloat);
 
     // Middle layer sliders
     bindSlider('param-middle-shift', 'val-middle-shift', v => { params.layers.middle.shift = v; }, parseFloat);
+    bindSlider('param-middle-y-shift', 'val-middle-y-shift', v => { params.layers.middle.yShift = v; }, parseFloat);
     bindSlider('param-middle-height', 'val-middle-height', v => { params.layers.middle.height = v; }, parseFloat);
     bindSlider('param-middle-width', 'val-middle-width', v => { params.layers.middle.width = v; }, parseFloat);
 
     // Core layer sliders
     bindSlider('param-core-shift', 'val-core-shift', v => { params.layers.core.shift = v; }, parseFloat);
+    bindSlider('param-core-y-shift', 'val-core-y-shift', v => { params.layers.core.yShift = v; }, parseFloat);
     bindSlider('param-core-height', 'val-core-height', v => { params.layers.core.height = v; }, parseFloat);
     bindSlider('param-core-width', 'val-core-width', v => { params.layers.core.width = v; }, parseFloat);
 
