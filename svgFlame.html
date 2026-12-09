@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Dynamic Warped Apex</title>
+  <title>Procedural Flame Curves - Solid Fill & Toggleable Tip</title>
   <style>
     :root {
       --bg: #111318;
@@ -190,11 +190,6 @@
         <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
           <path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
         </pattern>
-        <linearGradient id="flame-grad" x1="0%" y1="100%" x2="0%" y2="0%">
-          <stop offset="0%" stop-color="#ff3b1f" />
-          <stop offset="55%" stop-color="#ff7b29" />
-          <stop offset="100%" stop-color="#ffd15c" />
-        </linearGradient>
       </defs>
       <rect width="600" height="600" fill="url(#grid)" />
 
@@ -221,7 +216,7 @@
     </svg>
 
     <div class="legend">
-      <div class="legend-item"><span class="swatch" style="background:linear-gradient(to top, #ff3b1f, #ffd15c)"></span> Overlapping Flame Polygons (<span id="poly-count">1</span>)</div>
+      <div class="legend-item"><span class="swatch" style="background:#ff6b35"></span> Overlapping Flame Polygons (<span id="poly-count">1</span>)</div>
       <div class="legend-item"><span class="line-swatch" style="background:#00d2ff"></span> Left Displaced Curve</div>
       <div class="legend-item"><span class="line-swatch" style="background:#ff5577"></span> Right Displaced Curve</div>
     </div>
@@ -236,6 +231,11 @@
       <label class="checkbox-row">
         <span>Show Resulting Overlap Polygons</span>
         <input type="checkbox" id="opt-show-polygons" checked>
+      </label>
+
+      <label class="checkbox-row">
+        <span>Show Triangular Top Tip</span>
+        <input type="checkbox" id="opt-show-tip" checked>
       </label>
 
       <label class="checkbox-row">
@@ -452,6 +452,7 @@
       animate: true,
       // Display toggles
       showPolygons: true,
+      showTip: true,
       showCurves: true,
       showGuides: true,
       showPoints: false
@@ -703,10 +704,10 @@
     /**
      * Builds paired horizontal-level samples only for levels where BOTH curves have
      * a point, constructs separate filled polygons for each overlapping span, and
-     * connects the topmost overlap points of the topmost polygon through the highest
-     * point of either warped curve so the flame tip animates dynamically.
+     * optionally connects the topmost overlap points through the highest point of
+     * either warped curve when `includeTip` is true.
      */
-    function buildOverlapPolygonsFromLevels(leftCurve, rightCurve, levelStep = 4) {
+    function buildOverlapPolygonsFromLevels(leftCurve, rightCurve, levelStep = 4, includeTip = true) {
       const leftByLevel = extractLevelExtrema(leftCurve, levelStep, 'leftmost');
       const rightByLevel = extractLevelExtrema(rightCurve, levelStep, 'rightmost');
 
@@ -776,7 +777,7 @@
         }
       }
 
-      const apex = getHighestWarpedPoint(leftCurve, rightCurve);
+      const apex = includeTip ? getHighestWarpedPoint(leftCurve, rightCurve) : null;
 
       if (inOverlap && currentLeft.length > 0) {
         const poly = apex
@@ -840,7 +841,7 @@
         curveRight.setAttribute('points', warpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       }
 
-      const overlapPolys = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, 4);
+      const overlapPolys = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, 4, params.showTip);
       polyCountLabel.textContent = overlapPolys.length;
 
       overlapGroup.style.display = params.showPolygons ? '' : 'none';
@@ -850,7 +851,7 @@
           const ptsStr = overlapPolys[i]
             .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
             .join(' ');
-          polysHTML += `<polygon points="${ptsStr}" fill="url(#flame-grad)" fill-opacity="0.88" stroke="#ffb347" stroke-width="1" stroke-linejoin="round" />`;
+          polysHTML += `<polygon points="${ptsStr}" fill="#ff6b35" fill-opacity="0.88" stroke="#ffb347" stroke-width="1" stroke-linejoin="round" />`;
         }
         overlapGroup.innerHTML = polysHTML;
       }
@@ -886,6 +887,7 @@
     }
 
     bindCheckbox('opt-show-polygons', 'showPolygons');
+    bindCheckbox('opt-show-tip', 'showTip');
     bindCheckbox('opt-show-curves', 'showCurves');
     bindCheckbox('opt-show-guides', 'showGuides');
     bindCheckbox('opt-show-points', 'showPoints');
