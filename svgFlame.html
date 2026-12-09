@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Overlapping Polygons</title>
+  <title>Procedural Flame Curves - Horizontal Level Overlap</title>
   <style>
     :root {
       --bg: #111318;
@@ -609,8 +609,59 @@
     }
 
     /**
+     * Rasterizes a curve across discrete horizontal scanline levels (rows of height `levelStep`),
+     * collecting all X intersections at each level and returning a Map<levelIndex, { x, y }>
+     * containing a single representative point per horizontal level:
+     * - For the left-side curve (`mode === 'leftmost'`), picks the leftmost X at that level.
+     * - For the right-side curve (`mode === 'rightmost'`), picks the rightmost X at that level.
+     * This prevents self-intersections from producing multiple/folded points on the same row.
+     */
+    function extractLevelExtrema(curve, levelStep = 4, mode = 'leftmost') {
+      const levelBuckets = new Map();
+
+      // Interpolate segments across horizontal scanlines so fast vertical/diagonal steps don't skip levels
+      for (let i = 0; i < curve.length - 1; i++) {
+        const p0 = curve[i];
+        const p1 = curve[i + 1];
+
+        const minY = Math.min(p0.y, p1.y);
+        const maxY = Math.max(p0.y, p1.y);
+        const startLevel = Math.ceil(minY / levelStep);
+        const endLevel = Math.floor(maxY / levelStep);
+
+        for (let lvl = startLevel; lvl <= endLevel; lvl++) {
+          const levelY = lvl * levelStep;
+          const dy = p1.y - p0.y;
+          const alpha = Math.abs(dy) < 1e-6 ? 0.5 : Math.max(0, Math.min(1, (levelY - p0.y) / dy));
+          const x = p0.x + (p1.x - p0.x) * alpha;
+
+          if (!levelBuckets.has(lvl)) {
+            levelBuckets.set(lvl, []);
+          }
+          levelBuckets.get(lvl).push({ x, y: levelY });
+        }
+      }
+
+      const result = new Map();
+      for (const [lvl, pts] of levelBuckets.entries()) {
+        if (pts.length === 0) continue;
+        let chosen = pts[0];
+        for (let k = 1; k < pts.length; k++) {
+          if (mode === 'leftmost') {
+            if (pts[k].x < chosen.x) chosen = pts[k];
+          } else {
+            if (pts[k].x > chosen.x) chosen = pts[k];
+          }
+        }
+        result.set(lvl, chosen);
+      }
+
+      return result;
+    }
+
+    /**
      * Line segment intersection helper between segment (p1->p2) and (p3->p4).
-     * Returns { x, y, t, u } if intersecting within [0, 1], or null otherwise.
+     * Returns { x, y } if intersecting within [0, 1], or null otherwise.
      */
     function intersectSegments(p1, p2, p3, p4) {
       const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
@@ -622,57 +673,65 @@
       if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
         return {
           x: p1.x + t * (p2.x - p1.x),
-          y: p1.y + t * (p2.y - p1.y),
-          t,
-          u
+          y: p1.y + t * (p2.y - p1.y)
         };
       }
       return null;
     }
 
     /**
-     * Constructs separate closed polygon vertex lists for each overlapping region
-     * between `leftCurve` and `rightCurve` (where leftCurve.x <= rightCurve.x).
-     * Whenever the two curves cross over, the current polygon is terminated at the
-     * exact intersection point, and a new polygon begins at the next crossover
-     * where the curves re-enter an overlapping state.
+     * Builds paired horizontal-level samples only for levels where BOTH curves have
+     * a point, then constructs separate filled polygons for each overlapping span,
+     * terminating and starting a new polygon whenever the two curves cross over.
      */
-    function buildOverlapPolygons(leftCurve, rightCurve) {
+    function buildOverlapPolygonsFromLevels(leftCurve, rightCurve, levelStep = 4) {
+      const leftByLevel = extractLevelExtrema(leftCurve, levelStep, 'leftmost');
+      const rightByLevel = extractLevelExtrema(rightCurve, levelStep, 'rightmost');
+
+      // Find all horizontal levels present in BOTH curves, ordered from bottom (larger Y) to top (smaller Y)
+      const sharedLevels = [];
+      for (const [lvl, lPt] of leftByLevel.entries()) {
+        if (rightByLevel.has(lvl)) {
+          sharedLevels.push({
+            lvl,
+            left: lPt,
+            right: rightByLevel.get(lvl)
+          });
+        }
+      }
+
+      sharedLevels.sort((a, b) => b.lvl - a.lvl);
+
       const polygons = [];
       let currentLeft = [];
       let currentRight = [];
 
-      const n = Math.min(leftCurve.length, rightCurve.length);
-      if (n < 2) return polygons;
+      if (sharedLevels.length < 2) return polygons;
 
-      // Overlapping state: left boundary is to the left of (or touching) right boundary
-      let inOverlap = leftCurve[0].x <= rightCurve[0].x;
+      let inOverlap = sharedLevels[0].left.x <= sharedLevels[0].right.x;
       if (inOverlap) {
-        currentLeft.push(leftCurve[0]);
-        currentRight.push(rightCurve[0]);
+        currentLeft.push(sharedLevels[0].left);
+        currentRight.push(sharedLevels[0].right);
       }
 
-      for (let i = 0; i < n - 1; i++) {
-        const l0 = leftCurve[i];
-        const l1 = leftCurve[i + 1];
-        const r0 = rightCurve[i];
-        const r1 = rightCurve[i + 1];
+      for (let i = 0; i < sharedLevels.length - 1; i++) {
+        const l0 = sharedLevels[i].left;
+        const l1 = sharedLevels[i + 1].left;
+        const r0 = sharedLevels[i].right;
+        const r1 = sharedLevels[i + 1].right;
 
         const nextInOverlap = l1.x <= r1.x;
 
         if (inOverlap && nextInOverlap) {
-          // Both endpoints remain in overlap; continue accumulating vertices
           currentLeft.push(l1);
           currentRight.push(r1);
         } else if (inOverlap && !nextInOverlap) {
-          // Curves cross out of overlap: terminate current polygon at crossover point
           const hit = intersectSegments(l0, l1, r0, r1);
           const crossPt = hit
             ? { x: hit.x, y: hit.y }
             : { x: (l0.x + r0.x) * 0.5, y: (l0.y + r0.y) * 0.5 };
 
           currentLeft.push(crossPt);
-          // Close polygon by traversing left side up, then right side down in reverse
           const poly = [...currentLeft, ...currentRight.reverse()];
           if (poly.length >= 3) {
             polygons.push(poly);
@@ -682,7 +741,6 @@
           currentRight = [];
           inOverlap = false;
         } else if (!inOverlap && nextInOverlap) {
-          // Curves cross back into overlap: start a brand-new polygon at crossover point
           const hit = intersectSegments(l0, l1, r0, r1);
           const crossPt = hit
             ? { x: hit.x, y: hit.y }
@@ -692,10 +750,8 @@
           currentRight = [r1];
           inOverlap = true;
         }
-        // If !inOverlap && !nextInOverlap, curves remain separated (cancelled out); skip
       }
 
-      // Close any active overlap polygon at the top tip of the curves
       if (inOverlap && currentLeft.length > 0) {
         const poly = [...currentLeft, ...currentRight.reverse()];
         if (poly.length >= 3) {
@@ -732,26 +788,22 @@
       const leftEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'left', params.curveShift);
       const rightEnv = getTeardropEnvelope(params.numPoints, params.height, params.width, 'right', params.curveShift);
 
-      // Update unwarped envelope guides
       envelopeGuidesGroup.style.display = params.showGuides ? '' : 'none';
       if (params.showGuides) {
         baseLeft.setAttribute('points', leftEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
         baseRight.setAttribute('points', rightEnv.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       }
 
-      // Apply circle + left-to-right warps
       const warpedLeft = applyWarps(leftEnv, leftHarmonics, leftLrHarmonics, animTime * params.speedLeft);
       const warpedRight = applyWarps(rightEnv, rightHarmonics, rightLrHarmonics, animTime * params.speedRight);
 
-      // Render displaced base curves as open strokes only (no fill)
       warpedCurvesGroup.style.display = params.showCurves ? '' : 'none';
       if (params.showCurves) {
         curveLeft.setAttribute('points', warpedLeft.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
         curveRight.setAttribute('points', warpedRight.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
       }
 
-      // Build and render separate filled SVG <polygon> elements for each overlapping segment
-      const overlapPolys = buildOverlapPolygons(warpedLeft, warpedRight);
+      const overlapPolys = buildOverlapPolygonsFromLevels(warpedLeft, warpedRight, 4);
       polyCountLabel.textContent = overlapPolys.length;
 
       overlapGroup.style.display = params.showPolygons ? '' : 'none';
@@ -766,7 +818,6 @@
         overlapGroup.innerHTML = polysHTML;
       }
 
-      // Optional control point dots
       if (params.showPoints) {
         let circlesHTML = '';
         for (let i = 0; i < warpedLeft.length; i++) {
