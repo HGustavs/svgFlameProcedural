@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Procedural Flame Curves - Horizontal Level Overlap</title>
+  <title>Procedural Flame Curves - Dynamic Warped Apex</title>
   <style>
     :root {
       --bg: #111318;
@@ -611,15 +611,11 @@
     /**
      * Rasterizes a curve across discrete horizontal scanline levels (rows of height `levelStep`),
      * collecting all X intersections at each level and returning a Map<levelIndex, { x, y }>
-     * containing a single representative point per horizontal level:
-     * - For the left-side curve (`mode === 'leftmost'`), picks the leftmost X at that level.
-     * - For the right-side curve (`mode === 'rightmost'`), picks the rightmost X at that level.
-     * This prevents self-intersections from producing multiple/folded points on the same row.
+     * containing a single representative point per horizontal level.
      */
     function extractLevelExtrema(curve, levelStep = 4, mode = 'leftmost') {
       const levelBuckets = new Map();
 
-      // Interpolate segments across horizontal scanlines so fast vertical/diagonal steps don't skip levels
       for (let i = 0; i < curve.length - 1; i++) {
         const p0 = curve[i];
         const p1 = curve[i + 1];
@@ -660,8 +656,33 @@
     }
 
     /**
+     * Finds the highest point (smallest Y in SVG coordinates) across the two warped curves.
+     * Compares each warped curve's highest point and selects whichever reaches higher.
+     */
+    function getHighestWarpedPoint(leftCurve, rightCurve) {
+      let highestLeft = null;
+      for (let i = 0; i < leftCurve.length; i++) {
+        if (!highestLeft || leftCurve[i].y < highestLeft.y) {
+          highestLeft = leftCurve[i];
+        }
+      }
+
+      let highestRight = null;
+      for (let i = 0; i < rightCurve.length; i++) {
+        if (!highestRight || rightCurve[i].y < highestRight.y) {
+          highestRight = rightCurve[i];
+        }
+      }
+
+      if (!highestLeft) return highestRight ? { x: highestRight.x, y: highestRight.y } : null;
+      if (!highestRight) return { x: highestLeft.x, y: highestLeft.y };
+
+      const chosen = highestLeft.y <= highestRight.y ? highestLeft : highestRight;
+      return { x: chosen.x, y: chosen.y };
+    }
+
+    /**
      * Line segment intersection helper between segment (p1->p2) and (p3->p4).
-     * Returns { x, y } if intersecting within [0, 1], or null otherwise.
      */
     function intersectSegments(p1, p2, p3, p4) {
       const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
@@ -681,14 +702,14 @@
 
     /**
      * Builds paired horizontal-level samples only for levels where BOTH curves have
-     * a point, then constructs separate filled polygons for each overlapping span,
-     * terminating and starting a new polygon whenever the two curves cross over.
+     * a point, constructs separate filled polygons for each overlapping span, and
+     * connects the topmost overlap points of the topmost polygon through the highest
+     * point of either warped curve so the flame tip animates dynamically.
      */
     function buildOverlapPolygonsFromLevels(leftCurve, rightCurve, levelStep = 4) {
       const leftByLevel = extractLevelExtrema(leftCurve, levelStep, 'leftmost');
       const rightByLevel = extractLevelExtrema(rightCurve, levelStep, 'rightmost');
 
-      // Find all horizontal levels present in BOTH curves, ordered from bottom (larger Y) to top (smaller Y)
       const sharedLevels = [];
       for (const [lvl, lPt] of leftByLevel.entries()) {
         if (rightByLevel.has(lvl)) {
@@ -705,6 +726,7 @@
       const polygons = [];
       let currentLeft = [];
       let currentRight = [];
+      let closedAtTop = false;
 
       if (sharedLevels.length < 2) return polygons;
 
@@ -740,6 +762,7 @@
           currentLeft = [];
           currentRight = [];
           inOverlap = false;
+          closedAtTop = (i === sharedLevels.length - 2);
         } else if (!inOverlap && nextInOverlap) {
           const hit = intersectSegments(l0, l1, r0, r1);
           const crossPt = hit
@@ -749,14 +772,28 @@
           currentLeft = [crossPt, l1];
           currentRight = [r1];
           inOverlap = true;
+          closedAtTop = false;
         }
       }
 
+      const apex = getHighestWarpedPoint(leftCurve, rightCurve);
+
       if (inOverlap && currentLeft.length > 0) {
-        const poly = [...currentLeft, ...currentRight.reverse()];
+        const poly = apex
+          ? [...currentLeft, apex, ...currentRight.reverse()]
+          : [...currentLeft, ...currentRight.reverse()];
         if (poly.length >= 3) {
           polygons.push(poly);
         }
+      } else if (closedAtTop && polygons.length > 0 && apex) {
+        const topPoly = polygons[polygons.length - 1];
+        let bestIdx = 0;
+        for (let k = 1; k < topPoly.length; k++) {
+          if (topPoly[k].y < topPoly[bestIdx].y) {
+            bestIdx = k;
+          }
+        }
+        topPoly.splice(bestIdx + 1, 0, apex);
       }
 
       return polygons;
